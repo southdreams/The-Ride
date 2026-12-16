@@ -1,0 +1,26 @@
+rodeo-physics-lab/
+├── index.html                           # Entry-point host page with HUD and debug overlay
+├── css/
+│   └── lab.css                          # Telemetry HUD, danger zone warning, and debug UI styling
+├── src/
+│   ├── main.js                          # Bootstrapper, loop management, engine instantiation
+│   ├── core/
+│   │   ├── MathUtils.js                 # Vector/Quaternion math, dampeners, projection helpers
+│   │   ├── TimeStep.js                  # Fixed-step accumulator loop (60Hz / 120Hz physics)
+│   │   └── EventBus.js                  # Decoupled event dispatcher (Disqualification, Buck, Fall)
+│   ├── physics/
+│   │   ├── RigidBodyState.js            # COM, inertia tensor, velocity, angular velocity state
+│   │   ├── BullKinematics.js            # 6-DOF impulse & cycle generator (buck, twist, kick, spin)
+│   │   ├── RopeConstraint.js            # Hand-to-rigging elastic/plastic tension & slip solver
+│   │   ├── RiderBiomechanics.js         # Joint limits, inverted pendulum balance, 360° COM offset
+│   │   ├── DangerZoneSystem.js          # Lean-back pitch envelope, whip threshold, slingshot forces
+│   │   └── LegKinematics.js             # Inside/outside spur grip, friction against flank, torque
+│   ├── input/
+│   │   ├── InputManager.js              # Keyboard/Gamepad poller with input smoothing
+│   │   └── RiderInputController.js      # Translates input to target muscular torques/lean vectors
+│   ├── debug/
+│   │   ├── TelemetryOverlay.js          # DOM-based live data readout (stability, fatigue, G-forces)
+│   │   └── PhysicsVisualizer.js         # Three.js debug lines (COM vectors, rope tension, raycasts)
+│   └── render/
+│       ├── SceneManager.js              # Three.js viewport, camera tracking, lighting, arena floor
+│       └── MeshFactory.js               # Visual representations of bull, rider, joints, rope

@@ -1,0 +1,58 @@
+                 [ User Input / Gamepad / Keyboard ]
+                                 │
+                                 ▼
+                     [ RiderInputController ]
+                    (Target Lean Vector & Spur Grip)
+                                 │
+                                 ▼
+┌─────────────────────────────────────────────────────────────────────────────────┐
+│                          FIXED PHYSICS STEP (e.g. 120Hz)                        │
+│                                                                                 │
+│   ┌──────────────────────┐                     ┌────────────────────────────┐   │
+│   │    BullKinematics    │                     │     RiderBiomechanics      │   │
+│   │  - Bucking Phase Gen │                     │   - Inverted Pendulum COM  │   │
+│   │  - Roll/Pitch/Yaw    │                     │   - Angular Momentum       │   │
+│   │  - Flank Kicks       │                     │   - Muscular Correction    │   │
+│   │  - Linear Accel      │                     │   - Fatigue & Grip Grip    │   │
+│   └──────────┬───────────┘                     └─────────────┬──────────────┘   │
+│              │                                               │                  │
+│              │ Relative Anchor Pos & Velocity               │                  │
+│              ▼                                               ▼                  │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                             RopeConstraint                              │   │
+│   │  - Hand Anchor (Bull Rigging) <--> Rider Glove Wrist                    │   │
+│   │  - Distance constraint, spring-damper tension (Hooke + Damping)          │   │
+│   │  - Hand-slip threshold & grip decay calculation                         │   │
+│   └────────────────────────────────────┬────────────────────────────────────┘   │
+│                                        │                                        │
+│                                        ▼                                        │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                              LegKinematics                              │   │
+│   │  - Inside leg contact (counteracts centripetal spin drift)              │   │
+│   │  - Outside leg contact (counteracts high-side whip)                     │   │
+│   │  - Friction clamp & spur purchase torque                                │   │
+│   └────────────────────────────────────┬────────────────────────────────────┘   │
+│                                        │                                        │
+│                                        ▼                                        │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                            DangerZoneSystem                             │   │
+│   │  - Pitch delta: (Rider Spine vs Bull Normal)                            │   │
+│   │  - If pitch < -LeanBackDangerThreshold (leaning back during drop):      │   │
+│   │      -> Multiplies centrifugal pull & snaps whip force                  │   │
+│   │      -> Over-stretches rope constraint (slingshot ejection)             │   │
+│   └────────────────────────────────────┬────────────────────────────────────┘   │
+│                                        │                                        │
+│                                        ▼                                        │
+│   ┌─────────────────────────────────────────────────────────────────────────┐   │
+│   │                    Collision & Disqualification Arbiter                 │   │
+│   │  - Free Hand Proximity Sphere vs Bull Hull Collision Check              │   │
+│   │  - Rider COM displacement exceeded limit -> BUCK-OFF                    │   │
+│   │  - Free hand touches bull hull -> DISQUALIFICATION                      │   │
+│   └─────────────────────────────────────────────────────────────────────────┘   │
+└────────────────────────────────────────┬────────────────────────────────────────┘
+                                         │
+                                         ▼
+                   [ SceneManager (Render Step @ Display Hz) ]
+                     - Sync Three.js Meshes to Physics State
+                     - Render Debug Vectors (COM, Tension, Danger Zone)
+                     - Render Telemetry HUD

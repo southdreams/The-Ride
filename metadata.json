@@ -1,0 +1,6 @@
+{
+  "name": "Rodeo: The Ride — Physics Laboratory",
+  "description": "Real-time 120Hz 6-DOF bull-riding biomechanics simulation and Three.js physics laboratory with inverted-pendulum balance, rope tension constraints, danger-zone whip dynamics, and adaptive bull AI.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

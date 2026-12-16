@@ -1,0 +1,10 @@
+ Verification and Feature Checklist
+Requirement	Implementation Details	Status
+Realistic Physics (No canned anims)	Inverted spherical pendulum model responding to 6-DOF bull angular/linear acceleration + d'Alembert inertial forces.	Implemented
+Rope Connection Point	Hand is locked to the bull withers anchor pad with spring-damper tension (Hooke's Law + damping) and slip dynamics.	Implemented
+Lean-Back Danger Zone	Monitors relative pitch between bull dive and rider spine. Whip multiplier injects centrifugal ejection force.	Implemented
+360° Balance Envelope	Full 2D Pitch/Roll balance manifold instead of scalar left/right balance.	Implemented
+Player Correction Vector	WASD commands target muscle lean vectors; muscle torque restores body position based on current fatigue.	Implemented
+Free Hand Disqualification	Real-time spatial proximity sphere around the free hand testing for contact with the bull's hull.	Implemented
+Live Telemetry & Diagnostics	Diagnostic vectors render COM (Yellow), Desired COM (Cyan), Rope Tension (Green/Red), and Free Hand Sphere (Orange).	Implemented
+UE5 Migration Ready	Clear module boundaries, data structs, and TODO UE5 architectural markers for physics translation.

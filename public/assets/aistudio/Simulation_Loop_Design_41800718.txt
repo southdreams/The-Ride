@@ -1,0 +1,37 @@
+Frame Start (requestAnimationFrame)
+  │
+  ├─> Read InputBuffer (Player Stick / Keys)
+  ├─> Compute deltaTime (clamped to max 0.1s to prevent spiral of death)
+  ├─> Accumulator += deltaTime
+  │
+  ├─> While (Accumulator >= FIXED_TIMESTEP [0.00833s = 120Hz]):
+  │     │
+  │     ├─> BullKinematics.update(dt)
+  │     │     - Generates 6-DOF trajectory (bucking sequence, kick impulse)
+  │     │
+  │     ├─> RiderInputController.update(dt)
+  │     │     - Applies rider fatigue reduction
+  │     │     - Computes active muscular restoration torques
+  │     │
+  │     ├─> RopeConstraint.preSolve(dt)
+  │     │     - Computes tension vector between hand anchor and bull rigging
+  │     │
+  │     ├─> LegKinematics.solve(dt, bull, rider)
+  │     │     - Computes clamp friction & inside/outside spur grip
+  │     │
+  │     ├─> RiderBiomechanics.integrate(dt, bullAccel, ropeTension, legForces)
+  │     │     - Semi-implicit Euler integration of COM position and angular velocity
+  │     │
+  │     ├─> DangerZoneSystem.evaluate(bull, rider, ropeTension)
+  │     │     - Triggers whip force if pitch enters Danger Zone
+  │     │
+  │     ├─> Collision & Rules Check
+  │     │     - If freeHand.distanceTo(bullMesh) < threshold => Disqualified
+  │     │     - If riderCOM.offset > maxGripLimit => BuckedOff
+  │     │
+  │     └─> Accumulator -= FIXED_TIMESTEP
+  │
+  ├─> Interpolation Alpha = Accumulator / FIXED_TIMESTEP
+  ├─> Interpolate Transform States for Rendering
+  ├─> PhysicsVisualizer.drawVectors()
+  └─> TelemetryOverlay.render()

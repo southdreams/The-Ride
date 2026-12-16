@@ -1,0 +1,1692 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RODEO: THE RIDE — Physics Laboratory Prototype</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      background: #0d0e12;
+      color: #e0e0e0;
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      overflow: hidden;
+    }
+
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+      position: absolute;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+
+    #ui-layer {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 10;
+      display: grid;
+      grid-template-columns: 320px 1fr 340px;
+      grid-template-rows: 60px 1fr 140px;
+      padding: 16px;
+      gap: 12px;
+    }
+
+    .panel {
+      background: rgba(18, 22, 28, 0.85);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 14px;
+      backdrop-filter: blur(8px);
+      pointer-events: auto;
+      font-size: 12px;
+      line-height: 1.4;
+    }
+
+    .panel-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #f39c12;
+      margin-bottom: 10px;
+      border-bottom: 1px solid rgba(243, 156, 18, 0.3);
+      padding-bottom: 4px;
+    }
+
+    #telemetry-panel {
+      grid-column: 1;
+      grid-row: 1 / span 2;
+    }
+
+    #danger-banner {
+      grid-column: 2;
+      grid-row: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transition: all 0.2s ease;
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+
+    #danger-banner.active {
+      opacity: 1;
+      transform: translateY(0);
+      background: rgba(192, 57, 43, 0.9);
+      border: 1px solid #e74c3c;
+      box-shadow: 0 0 20px rgba(231, 76, 60, 0.8);
+    }
+
+    #danger-title {
+      font-size: 18px;
+      font-weight: 900;
+      letter-spacing: 2px;
+      color: #fff;
+    }
+
+    #danger-desc {
+      font-size: 11px;
+      color: #ffcccc;
+    }
+
+    #controls-panel {
+      grid-column: 3;
+      grid-row: 1 / span 3;
+    }
+
+    #bottom-status {
+      grid-column: 1 / span 2;
+      grid-row: 3;
+      display: flex;
+      gap: 12px;
+    }
+
+    .status-card {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .meter-bg {
+      width: 100%;
+      height: 10px;
+      background: #111;
+      border-radius: 5px;
+      overflow: hidden;
+      margin-top: 4px;
+      border: 1px solid rgba(255, 255, 255, 0.05);
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 50%;
+      transition: width 0.08s linear, background-color 0.2s ease;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 5px;
+      font-family: monospace;
+    }
+
+    .stat-val {
+      font-weight: bold;
+      color: #fff;
+    }
+
+    .btn {
+      background: #2980b9;
+      color: white;
+      border: none;
+      padding: 6px 12px;
+      border-radius: 4px;
+      cursor: pointer;
+      font-weight: bold;
+      width: 100%;
+      margin-top: 8px;
+      transition: background 0.2s;
+    }
+
+    .btn:hover {
+      background: #3498db;
+    }
+
+    .param-group {
+      margin-bottom: 10px;
+    }
+
+    .param-label {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 2px;
+    }
+
+    input[type=range] {
+      width: 100%;
+      cursor: pointer;
+      accent-color: #f39c12;
+    }
+
+    #bull-profile-select {
+      width: 100%;
+      padding: 5px;
+      color: #e0e0e0;
+      background: #171b22;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 4px;
+    }
+
+    .disqualified-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: rgba(180, 20, 20, 0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      z-index: 100;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s;
+    }
+
+    .disqualified-overlay.visible {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .dq-text {
+      font-size: 42px;
+      font-weight: 900;
+      color: #fff;
+      text-shadow: 0 4px 10px black;
+      letter-spacing: 3px;
+    }
+
+    .dq-reason {
+      font-size: 16px;
+      color: #ffeb3b;
+      margin-top: 8px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+
+<body>
+
+  <div id="canvas-container"></div>
+
+  <div id="ui-layer">
+    <!-- Telemetry Panel -->
+    <div class="panel" id="telemetry-panel">
+      <div class="panel-title">Physics Telemetry (120Hz)</div>
+      <div class="stat-row"><span>Rope Tension:</span><span id="stat-tension" class="stat-val">0 N</span></div>
+      <div class="stat-row"><span>Bull Pitch:</span><span id="stat-bull-pitch" class="stat-val">0.0°</span></div>
+      <div class="stat-row"><span>Bull Roll:</span><span id="stat-bull-roll" class="stat-val">0.0°</span></div>
+      <div class="stat-row"><span>Bull Yaw Speed:</span><span id="stat-bull-yaw" class="stat-val">0.0 rad/s</span></div>
+      <div class="stat-row"><span>Rider Pitch:</span><span id="stat-rider-pitch" class="stat-val">0.0°</span></div>
+      <div class="stat-row"><span>Relative Pitch:</span><span id="stat-rel-pitch" class="stat-val">0.0°</span></div>
+      <div class="stat-row"><span>Free Hand Clear:</span><span id="stat-free-hand" class="stat-val">0.0 m</span></div>
+      <div class="stat-row"><span>G-Force (Lat):</span><span id="stat-gforce" class="stat-val">0.0 G</span></div>
+      <div class="stat-row"><span>Time on Bull:</span><span id="stat-time" class="stat-val">0.00 s</span></div>
+      <div class="stat-row"><span>Bull AI State:</span><span id="stat-ai-state" class="stat-val">CALM</span></div>
+      <div class="stat-row"><span>Attack Move:</span><span id="stat-ai-move" class="stat-val">NONE</span></div>
+      <div class="stat-row"><span>Current Bull Move:</span><span id="stat-current-move" class="stat-val">BUCK</span></div>
+      <div class="stat-row"><span>Next Planned Move:</span><span id="stat-next-move" class="stat-val">DOUBLE_BUCK</span></div>
+      <div class="stat-row"><span>Left Spur:</span><span id="stat-left-spur" class="stat-val">0%</span></div>
+      <div class="stat-row"><span>Right Spur:</span><span id="stat-right-spur" class="stat-val">0%</span></div>
+      <div class="stat-row"><span>Recovery Cooldown:</span><span id="stat-recovery-cooldown" class="stat-val">READY</span></div>
+      <div class="stat-row"><span>Focus Mode:</span><span id="stat-focus-state" class="stat-val">OFF</span></div>
+      <div class="stat-row"><span>Focus Cooldown:</span><span id="stat-focus-cooldown" class="stat-val">READY</span></div>
+
+      <div class="panel-title" style="margin-top: 15px;">Diagnostics Vis</div>
+      <div class="stat-row"><span>Cyan:</span><span>Rider Desired COM Vector</span></div>
+      <div class="stat-row"><span>Yellow:</span><span>Actual Rider COM</span></div>
+      <div class="stat-row"><span>Red/Green Line:</span><span>Rope Tension Constraint</span></div>
+      <div class="stat-row"><span>Orange Sphere:</span><span>Free Hand Proximity Radius</span></div>
+    </div>
+
+    <!-- Danger Zone Banner -->
+    <div class="panel" id="danger-banner">
+      <div id="danger-title">LEAN-BACK DANGER ZONE</div>
+      <div id="danger-desc">Countering buck-drop incorrectly! Centrifugal whip forces multiplied!</div>
+    </div>
+
+    <!-- Live Status Meters -->
+    <div id="bottom-status">
+      <div class="panel status-card">
+        <div style="display:flex; justify-content:space-between;">
+          <span>Rider 360° Balance Stability</span>
+          <span id="val-stability">100%</span>
+        </div>
+        <div class="meter-bg">
+          <div id="meter-stability" class="meter-fill" style="background:#2ecc71; width:100%;"></div>
+        </div>
+      </div>
+
+      <div class="panel status-card">
+        <div style="display:flex; justify-content:space-between;">
+          <span>Rope Grip Integrity</span>
+          <span id="val-grip">100%</span>
+        </div>
+        <div class="meter-bg">
+          <div id="meter-grip" class="meter-fill" style="background:#3498db; width:100%;"></div>
+        </div>
+      </div>
+
+      <div class="panel status-card">
+        <div style="display:flex; justify-content:space-between;">
+          <span>Core Muscle Fatigue</span>
+          <span id="val-fatigue">0%</span>
+        </div>
+        <div class="meter-bg">
+          <div id="meter-fatigue" class="meter-fill" style="background:#e67e22; width:0%;"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Parameters & Control Settings -->
+    <div class="panel" id="controls-panel">
+      <div class="panel-title">Simulation Tuners</div>
+      <div class="param-group">
+        <div class="param-label"><span>Bull Motion Profile</span><span id="label-bull-profile">BUILT-IN</span></div>
+        <select id="bull-profile-select" aria-label="Bull motion profile"></select>
+      </div>
+
+      <div class="param-group">
+        <div class="param-label"><span>Bull Buck Frequency</span><span id="label-freq">1.8 Hz</span></div>
+        <input type="range" id="param-freq" min="0.5" max="3.5" step="0.1" value="1.8">
+      </div>
+
+      <div class="param-group">
+        <div class="param-label"><span>Bull Buck Intensity</span><span id="label-intensity">1.2</span></div>
+        <input type="range" id="param-intensity" min="0.2" max="2.5" step="0.1" value="1.2">
+      </div>
+
+      <div class="param-group">
+        <div class="param-label"><span>Bull Spin Rate (Yaw)</span><span id="label-spin">2.2 rad/s</span></div>
+        <input type="range" id="param-spin" min="0" max="6.0" step="0.2" value="2.2">
+      </div>
+
+      <div class="param-group">
+        <div class="param-label"><span>Rider Restoration Torque</span><span id="label-stiffness">350 N*m</span></div>
+        <input type="range" id="param-stiffness" min="100" max="800" step="10" value="350">
+      </div>
+
+      <div class="param-group">
+        <div class="param-label"><span>Rope Elastic Modulus</span><span id="label-rope-k">2200 N/m</span></div>
+        <input type="range" id="param-rope-k" min="500" max="5000" step="100" value="2200">
+      </div>
+
+      <div class="panel-title" style="margin-top: 15px;">Rider Input Mapping</div>
+      <p style="font-size: 11px; margin-bottom: 6px;">Use <b>WASD</b> or <b>Arrow Keys</b> to correct body position
+        dynamically.</p>
+      <ul style="font-size: 11px; padding-left: 15px; margin-bottom: 8px;">
+        <li><b>W / Up:</b> Chest forward / dig over bull shoulders</li>
+        <li><b>S / Down:</b> Lean back (High Risk of Danger Zone!)</li>
+        <li><b>A / Left:</b> Shift body weight left / spur drop left</li>
+        <li><b>D / Right:</b> Shift body weight right / spur drop right</li>
+        <li><b>SPACE:</b> Clamp legs & grit squeeze (consumes fatigue)</li>
+        <li><b>Controller:</b> LT/RT spur, A clamp, B recovery, X recenter, Y focus, LB/RB counterbalance</li>
+      </ul>
+      <button class="btn" id="btn-reset">RESET SIMULATION</button>
+    </div>
+  </div>
+
+  <!-- Disqualification Modal Overlay -->
+  <div class="disqualified-overlay" id="dq-overlay">
+    <div class="dq-text" id="dq-header">DISQUALIFIED</div>
+    <div class="dq-reason" id="dq-msg">FREE HAND TOUCHED BULL</div>
+    <button class="btn" style="width: 200px; margin-top: 20px;" onclick="window.resetSim()">TRY AGAIN</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+
+    // =========================================================================
+    // 1. CONFIGURATION & TUNING PARAMETERS
+    // TODO UE5: Convert to UDeveloperSettings / DataTable (DT_RodeoTuningParams)
+    // =========================================================================
+    const CONFIG = {
+      physicsHz: 120,
+      fixedDt: 1 / 120,
+      gravity: -9.81,
+
+      // Rider Body Physical Dimensions & Constraints
+      riderMass: 75.0,             // kg
+      riderInertia: new THREE.Vector3(12.0, 14.0, 8.0), // kg*m^2 (Ix, Iy, Iz)
+      riderTorsoLength: 0.9,       // meters
+      maxRopeTension: 3200.0,      // Newtons before hand slips
+      ropeRestLength: 0.22,        // meters between hand and bull rigging
+      ropeStiffness: 2200.0,       // N/m
+      ropeDamping: 140.0,          // N*s/m
+
+      // Danger Zone Thresholds (Lean-Back Envelope)
+      // If the bull is diving forward (pitch < 0) and the rider is leaning back,
+      // whip acceleration escalates dramatically.
+      dangerBackPitchThreshold: -0.26, // radians (~ -15 deg)
+      dangerBullDiveThreshold: -0.20,   // radians (~ -11.5 deg)
+      whipForceMultiplier: 3.8,
+
+      // Free hand collision sphere
+      freeHandProximityThreshold: 0.16, // meters to bull hull to trigger DQ
+
+      // Recovery & Fatigue
+      fatigueRate: 0.08,           // per second of clamping
+      fatigueRecovery: 0.04,
+      muscleStiffnessBase: 350.0,  // N*m/rad muscle restorative strength
+    };
+
+    // =========================================================================
+    // 2. MATHEMATICAL & RIGID BODY UTILITIES
+    // =========================================================================
+    class MathUtils {
+      static clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
+      static lerp(a, b, t) { return a + (b - a) * t; }
+
+      static getPitch(quat) {
+        const euler = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
+        return euler.x;
+      }
+      static getRoll(quat) {
+        const euler = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
+        return euler.z;
+      }
+      static getYaw(quat) {
+        const euler = new THREE.Euler().setFromQuaternion(quat, 'YXZ');
+        return euler.y;
+      }
+    }
+
+    // =========================================================================
+    // 3. BULL MOVE LIBRARY
+    // Finite, shaped movement profiles make each buck and spin a discrete action.
+    // =========================================================================
+    class BullMoveLibrary {
+      constructor() {
+        this.profileId = 'DustDevil';
+        this.activeProfile = null;
+        this.profiles = new Map();
+        this.moves = {
+          BUCK: { duration: 1.05, pitch: 0.72, roll: 0.18, heave: 0.24, surge: 0.08, cycles: 1, shape: 'buck' },
+          HARD_KICK: { duration: 1.0, pitch: 0.95, roll: 0.22, heave: 0.3, surge: 0.12, cycles: 1, shape: 'kick' },
+          DOUBLE_BUCK: { duration: 1.35, pitch: 0.68, roll: 0.22, heave: 0.22, surge: 0.1, cycles: 2, shape: 'buck' },
+          LEFT_DROP: { duration: 1.0, pitch: 0.45, roll: 0.62, heave: 0.12, surge: -0.15, cycles: 1, shape: 'drop' },
+          RIGHT_DROP: { duration: 1.0, pitch: 0.45, roll: 0.62, heave: 0.12, surge: 0.15, cycles: 1, shape: 'drop' },
+          SIDE_HOP_LEFT: { duration: 0.95, pitch: 0.3, roll: 0.48, heave: 0.2, surge: -0.2, cycles: 1, shape: 'hop' },
+          SIDE_HOP_RIGHT: { duration: 0.95, pitch: 0.3, roll: 0.48, heave: 0.2, surge: 0.2, cycles: 1, shape: 'hop' },
+          HIGH_JUMP: { duration: 1.2, pitch: 0.35, roll: 0.12, heave: 0.52, surge: 0.08, cycles: 1, shape: 'jump' },
+          SPIN_LEFT: { duration: 1.35, pitch: 0.35, roll: 0.3, heave: 0.08, surge: 0.06, yaw: -2.35, cycles: 1, shape: 'spin' },
+          SPIN_RIGHT: { duration: 1.35, pitch: 0.35, roll: 0.3, heave: 0.08, surge: 0.06, yaw: 2.35, cycles: 1, shape: 'spin' },
+          SPIN_REVERSAL: { duration: 1.25, pitch: 0.42, roll: 0.36, heave: 0.1, surge: 0.08, yaw: 2.7, cycles: 1, shape: 'spin', reversal: true }
+        };
+        this.personalityWeights = {
+          DustDevil: { SPIN_LEFT: 2.1, SPIN_RIGHT: 2.1, SPIN_REVERSAL: 1.25, SIDE_HOP_LEFT: 1.8, SIDE_HOP_RIGHT: 1.8 },
+          Hangman: { HARD_KICK: 2.2, DOUBLE_BUCK: 1.35, HIGH_JUMP: 2.1 },
+          Widowmaker: { SPIN_REVERSAL: 2.7, SPIN_LEFT: 1.4, SPIN_RIGHT: 1.4, DOUBLE_BUCK: 1.25 }
+        };
+      }
+
+      // Loads editable, offline-generated bull profiles from the JSON manifest.
+      async loadProfiles(baseUrl = './bull-profiles/') {
+        const manifestResponse = await fetch(`${baseUrl}manifest.json`);
+        if (!manifestResponse.ok) {
+          throw new Error(`Could not load bull profile manifest (${manifestResponse.status})`);
+        }
+        const manifest = await manifestResponse.json();
+        if (!Array.isArray(manifest.profiles) || manifest.profiles.length === 0) {
+          throw new Error('Bull profile manifest must contain a non-empty profiles array');
+        }
+
+        const loadedProfiles = new Map();
+        for (const entry of manifest.profiles) {
+          if (!entry.id || !entry.file) throw new Error('Bull profile entries require id and file');
+          const response = await fetch(`${baseUrl}${encodeURIComponent(entry.file)}`);
+          if (!response.ok) throw new Error(`Could not load bull profile ${entry.id} (${response.status})`);
+          const profile = await response.json();
+          if (profile.id !== entry.id || !profile.moves || typeof profile.moves !== 'object') {
+            throw new Error(`Bull profile ${entry.id} has an invalid shape`);
+          }
+          for (const [moveName, move] of Object.entries(profile.moves)) {
+            if (!this.moves[moveName] || !move || typeof move !== 'object') {
+              throw new Error(`Bull profile ${entry.id} contains an unsupported move: ${moveName}`);
+            }
+            const required = ['duration', 'pitch', 'roll', 'heave', 'surge', 'cycles'];
+            if (required.some(key => !Number.isFinite(move[key])) ||
+              !['buck', 'kick', 'drop', 'hop', 'jump', 'spin'].includes(move.shape) ||
+              (move.shape === 'spin' && !Number.isFinite(move.yaw))) {
+              throw new Error(`Bull profile ${entry.id} has invalid parameters for ${moveName}`);
+            }
+          }
+          loadedProfiles.set(profile.id, profile);
+        }
+        this.profiles = loadedProfiles;
+        return { profiles: loadedProfiles, defaultProfile: manifest.defaultProfile || manifest.profiles[0].id };
+      }
+
+      // Activates an individual bull's measured motion profile.
+      setProfile(profileId) {
+        const profile = this.profiles.get(profileId);
+        if (!profile) throw new Error(`Unknown bull motion profile: ${profileId}`);
+        this.profileId = profileId;
+        this.activeProfile = profile;
+      }
+
+      // Returns profile data with personality-specific motion scaling.
+      getProfile(moveName, personality = 'DustDevil') {
+        const profile = this.activeProfile?.moves?.[moveName] || this.moves[moveName];
+        if (!profile) throw new Error(`Unknown bull move: ${moveName}`);
+        const result = { ...profile };
+        const motionPersonality = this.activeProfile?.personality || personality;
+        if (motionPersonality === 'DustDevil' && profile.shape === 'spin') result.yaw *= 1.08;
+        if (motionPersonality === 'Hangman' && moveName === 'HIGH_JUMP') result.heave *= 1.2;
+        if (motionPersonality === 'Hangman' && moveName === 'HARD_KICK') result.pitch *= 1.12;
+        return result;
+      }
+
+      // Supplies the personality's relative move-selection preferences.
+      getPersonalityWeights(personality) {
+        return {
+          ...(this.personalityWeights[personality] || {}),
+          ...(this.activeProfile?.personalityWeights || {})
+        };
+      }
+
+      // Samples a smooth, zero-at-endpoints pose for the active finite move.
+      sample(moveName, progress, personality = 'DustDevil') {
+        const profile = this.getProfile(moveName, personality);
+        const t = MathUtils.clamp(progress, 0, 1);
+        const envelope = Math.sin(Math.PI * t) ** 2;
+        const wave = Math.sin(2 * Math.PI * profile.cycles * t);
+        const direction = moveName.includes('LEFT') ? -1 : 1;
+        let pitch;
+        let roll = profile.roll * envelope * direction;
+        let heave = profile.heave * envelope;
+        let surge = profile.surge * envelope;
+
+        switch (profile.shape) {
+          case 'kick':
+            pitch = -profile.pitch * envelope * (0.65 + 0.35 * Math.sin(Math.PI * t));
+            break;
+          case 'drop':
+            pitch = -profile.pitch * envelope;
+            break;
+          case 'hop':
+            pitch = profile.pitch * envelope;
+            break;
+          case 'jump':
+            pitch = profile.pitch * envelope;
+            break;
+          case 'spin':
+            pitch = profile.pitch * wave * envelope;
+            break;
+          default:
+            pitch = profile.pitch * wave * envelope;
+            roll *= Math.cos(Math.PI * t);
+        }
+
+        if (profile.shape === 'hop') roll = direction * Math.abs(roll);
+        if (profile.shape === 'drop') roll = direction * Math.abs(roll);
+        return { pitch, roll, heave, surge, yaw: profile.yaw || 0, t };
+      }
+    }
+
+    // =========================================================================
+    // 4. BULL KINEMATICS ENGINE
+    // Runs finite move profiles with bounded displacement and move-driven yaw.
+    // =========================================================================
+    class BullKinematics {
+      constructor() {
+        this.position = new THREE.Vector3(0, 1.2, 0);
+        this.orientation = new THREE.Quaternion();
+        this.linearVelocity = new THREE.Vector3();
+        this.angularVelocity = new THREE.Vector3();
+
+        // Move clock and persistent heading; the bull only yaws during spin moves.
+        this.buckTimer = 0.0;
+        this.moveLibrary = new BullMoveLibrary();
+        this.currentMove = 'BUCK';
+        this.moveElapsed = 0;
+        this.moveDuration = 1;
+        this.headingYaw = 0;
+        this.previousMoveYaw = 0;
+        this.lastSpinDirection = Math.random() < 0.5 ? -1 : 1;
+        this.frequency = 0.9;      // Hz
+        this.intensity = 0.6;
+        this.spinRate = 0.4;       // rad/s (Yaw speed)
+        this.lateralTwist = 0.0;
+        this.personality = "DustDevil";
+        // Anchor points on the bull
+        this.riggingAnchorOffset = new THREE.Vector3(0, 0.45, 0.35); // Where the hand rope is fixed
+        this.withersPosition = new THREE.Vector3();
+      }
+
+      setPersonality(personality) {
+        this.personality = personality;
+      }
+
+      // Starts a discrete move and chooses reversal direction from prior spin.
+      startMove(moveName) {
+        const profile = this.moveLibrary.getProfile(moveName, this.personality);
+        this.currentMove = moveName;
+        this.moveElapsed = 0;
+        this.moveDuration = profile.duration;
+        this.previousMoveYaw = 0;
+        if (profile.reversal) this.moveYawDirection = -this.lastSpinDirection;
+        else if (profile.yaw) this.moveYawDirection = Math.sign(profile.yaw);
+        else this.moveYawDirection = 0;
+        if (this.moveYawDirection) this.lastSpinDirection = this.moveYawDirection;
+      }
+
+      update(dt) {
+        if (dt <= 0) return;
+        const previousPosition = this.position.clone();
+        const previousPitch = MathUtils.getPitch(this.orientation);
+        const previousRoll = MathUtils.getRoll(this.orientation);
+        const timeScale = MathUtils.clamp(this.frequency / 1.8, 0.65, 1.5);
+        this.moveElapsed = Math.min(this.moveElapsed + dt * timeScale, this.moveDuration);
+        const progress = this.moveElapsed / this.moveDuration;
+        const motion = this.moveLibrary.sample(this.currentMove, progress, this.personality);
+        const profile = this.moveLibrary.getProfile(this.currentMove, this.personality);
+        const envelope = Math.sin(Math.PI * progress) ** 2;
+        const yawScale = MathUtils.clamp(Math.abs(this.spinRate) / 2.2, 0.45, 1.4);
+        const yawProgress = progress * progress * (3 - 2 * progress);
+        const yaw = profile.reversal
+          ? motion.yaw * this.moveYawDirection * yawScale * yawProgress
+          : motion.yaw * yawScale * yawProgress;
+        const yawDelta = yaw - this.previousMoveYaw;
+        this.previousMoveYaw = yaw;
+        this.headingYaw += yawDelta;
+
+        const pitchAngle = motion.pitch * this.intensity;
+        const rollAngle = motion.roll * this.intensity;
+        const targetQuat = new THREE.Quaternion().setFromEuler(
+          new THREE.Euler(pitchAngle, this.headingYaw, rollAngle, 'YXZ')
+        );
+        this.orientation.copy(targetQuat);
+        this.position.set(
+          0,
+          1.2 + motion.heave * this.intensity,
+          motion.surge * this.intensity
+        );
+        this.linearVelocity.copy(this.position).sub(previousPosition).multiplyScalar(1 / dt);
+        this.angularVelocity.set(
+          (pitchAngle - previousPitch) / dt,
+          yawDelta / dt,
+          (rollAngle - previousRoll) / dt
+        );
+        this.buckTimer = this.moveElapsed;
+
+        if (this.moveElapsed >= this.moveDuration) {
+          this.position.y = 1.2;
+          this.position.z = 0;
+          this.angularVelocity.multiplyScalar(0.35);
+        }
+      }
+
+      getRiggingAnchorWorld() {
+        const offset = this.riggingAnchorOffset.clone().applyQuaternion(this.orientation);
+        return this.position.clone().add(offset);
+      }
+    }
+
+    // =========================================================================
+    // 4. RIDER BIOMECHANICS & INVERTED PENDULUM BALANCE SYSTEM
+    // Physics-driven rider whose seat is pinned to the rope/seat, while torso
+    // acts as a 3D spherical inverted pendulum reacting to G-forces.
+    // TODO UE5: Subclass of URigidBodyComponent with 6-DOF Physical Constraints
+    // =========================================================================
+    class RiderBiomechanics {
+      constructor() {
+        this.seatPosition = new THREE.Vector3();
+        this.centerOfMass = new THREE.Vector3();
+        this.orientation = new THREE.Quaternion();
+
+        // Dynamic balance states
+        this.angularVelocity = new THREE.Vector3(); // rad/s
+        this.desiredLean = new THREE.Vector2(0, 0); // X: roll, Y: pitch
+        this.stability = 1.0;                      // 1.0 = Centered, 0.0 = Lost
+        this.fatigue = 0.0;
+        this.grip = 1.0;
+        this.clampingLegs = false;
+        this.controlSystem = null;
+
+        // Critical Limbs (Positions in World Space)
+        this.ropeGlovePos = new THREE.Vector3();
+        this.freeHandPos = new THREE.Vector3();
+        this.leftSpurPos = new THREE.Vector3();
+        this.rightSpurPos = new THREE.Vector3();
+
+        // Status flags
+        this.isDisqualified = false;
+        this.isBuckedOff = false;
+        this.dqReason = "";
+        this.timeElapsed = 0.0;
+      }
+
+      reset() {
+        this.angularVelocity.set(0, 0, 0);
+        this.desiredLean.set(0, 0);
+        this.stability = 1.0;
+        this.fatigue = 0.0;
+        this.grip = 1.0;
+        this.clampingLegs = false;
+        this.controlSystem = null;
+        this.isDisqualified = false;
+        this.isBuckedOff = false;
+        this.dqReason = "";
+        this.timeElapsed = 0.0;
+      }
+
+      update(dt, bull, ropeConstraint, dangerZone, controlSystem = this.controlSystem) {
+        if (this.isDisqualified || this.isBuckedOff) return;
+
+        this.timeElapsed += dt;
+        this.controlSystem = controlSystem;
+
+        // 1. Muscle Fatigue accumulates from clamping and excessive spur use.
+        if (this.clampingLegs) {
+          this.fatigue = MathUtils.clamp(this.fatigue + dt * CONFIG.fatigueRate * 2.8, 0, 1.0);
+        } else {
+          this.fatigue = MathUtils.clamp(this.fatigue - dt * CONFIG.fatigueRecovery, 0, 1.0);
+        }
+        const spurAverage = controlSystem
+          ? (controlSystem.leftSpur + controlSystem.rightSpur) * 0.5
+          : 0;
+        const spurLevel = controlSystem
+          ? Math.max(controlSystem.leftSpur, controlSystem.rightSpur)
+          : 0;
+        const excessiveSpur = Math.max(0, spurLevel - 0.6);
+        this.fatigue = MathUtils.clamp(this.fatigue + dt * excessiveSpur * 0.16, 0, 1.0);
+
+        // 2. Focus temporarily reduces the fatigue penalty on rider control.
+        const fatiguePenalty = this.fatigue * (controlSystem?.focusMode ? 0.35 : 1);
+        const currentMusclePower = THREE.MathUtils.lerp(
+          CONFIG.muscleStiffnessBase,
+          CONFIG.muscleStiffnessBase * 0.35,
+          fatiguePenalty
+        );
+
+        // 3. Rider Seat Tracks Bull Withers Anchor
+        const bullAnchor = bull.getRiggingAnchorWorld();
+        this.seatPosition.copy(bullAnchor).add(new THREE.Vector3(0, 0.15, -0.3).applyQuaternion(bull.orientation));
+
+        // 4. Current Rider Orientation analysis
+        const riderPitch = MathUtils.getPitch(this.orientation);
+        const riderRoll = MathUtils.getRoll(this.orientation);
+        const riderYaw = MathUtils.getYaw(bull.orientation); // Tied to bull heading
+
+        // Relative angles to bull frame
+        const bullPitch = MathUtils.getPitch(bull.orientation);
+        const bullRoll = MathUtils.getRoll(bull.orientation);
+        const relPitch = riderPitch - bullPitch;
+        const relRoll = riderRoll - bullRoll;
+
+        // 5. Inverted Pendulum Forces:
+        // Bull acceleration pushes rider COM in opposite direction (d'Alembert Inertial Force)
+        const inertialTorqueX = -bull.angularVelocity.x * 2.2 + (bull.linearVelocity.z * 1.5);
+        const inertialTorqueZ = -bull.angularVelocity.z * 2.5 - (bull.linearVelocity.x * 2.0);
+
+        // Centrifugal force outward during high yaw spins
+        const spinSpeed = Math.abs(bull.angularVelocity.y);
+        const centrifugalRoll = Math.sin(bullRoll) * (spinSpeed * spinSpeed) * 0.15;
+
+        // 6. Active Player Muscular Restorative Torque (Input driven)
+        // Desired lean acts as a spring-damper seeking the target correction angle
+        const targetRelPitch = this.desiredLean.y * 0.65; // Max lean angles ~ 37 deg
+        const targetRelRoll = this.desiredLean.x * 0.55;
+
+        const pitchError = targetRelPitch - relPitch;
+        const rollError = targetRelRoll - relRoll;
+
+        let restorativeTorqueX = pitchError * currentMusclePower - this.angularVelocity.x * 28.0;
+        let restorativeTorqueZ = rollError * currentMusclePower - this.angularVelocity.z * 28.0;
+
+        // 7. Danger Zone Whip Multiplier
+        // If leaning back during a bull dive, whip force destabilizes violently forward/outward
+        if (dangerZone.isActive) {
+          const whipImpulse = dangerZone.severity * CONFIG.whipForceMultiplier;
+          restorativeTorqueX -= whipImpulse * 280.0;
+          this.stability -= dangerZone.severity * dt * 0.8;
+        }
+
+        // 8. Leg Clamp and spur pressure improve grip, but heavy spurring adds fatigue.
+        const insideLegBonus = this.clampingLegs ? 1.6 : 0.8;
+        const spurSupport = spurAverage * 0.18;
+        restorativeTorqueZ *= insideLegBonus + spurSupport;
+
+        // 9. Integrate Angular Velocity (Semi-Implicit Euler)
+        const invInertia = 1.0 / CONFIG.riderInertia.x;
+        this.angularVelocity.x += (inertialTorqueX + restorativeTorqueX) * invInertia * dt;
+        this.angularVelocity.z += (inertialTorqueZ + centrifugalRoll + restorativeTorqueZ) * invInertia * dt;
+
+        // Apply angular damping from saddle friction
+        this.angularVelocity.multiplyScalar(0.96);
+
+        // 10. Update Orientation
+        const newPitch = riderPitch + this.angularVelocity.x * dt;
+        const newRoll = riderRoll + this.angularVelocity.z * dt;
+        this.orientation.setFromEuler(new THREE.Euler(newPitch, riderYaw, newRoll, 'YXZ'));
+
+        // 11. Update Center of Mass in World Space
+        const spineVector = new THREE.Vector3(0, CONFIG.riderTorsoLength * 0.6, 0).applyQuaternion(this.orientation);
+        this.centerOfMass.copy(this.seatPosition).add(spineVector);
+
+        // 12. Rope Tension rises when spur pressure is excessive.
+        this.ropeGlovePos.copy(bullAnchor).add(new THREE.Vector3(0, 0.05, 0));
+        const spurTension = excessiveSpur * CONFIG.maxRopeTension * 0.25;
+        const tensionForce = ropeConstraint.solve(
+          this.ropeGlovePos,
+          this.seatPosition,
+          this.centerOfMass,
+          spurTension
+        );
+
+        if (tensionForce > CONFIG.maxRopeTension) {
+          const slip = (tensionForce - CONFIG.maxRopeTension) / CONFIG.maxRopeTension;
+          this.grip = MathUtils.clamp(this.grip - slip * dt * 2.0, 0, 1.0);
+        } else {
+          this.grip = MathUtils.clamp(this.grip + dt * 0.05, 0, 1.0);
+        }
+
+        // 13. Update Stability Index from posture, clamp, spurs, and counterbalance.
+        const totalDisplacement = Math.sqrt(relPitch * relPitch + relRoll * relRoll);
+        const clampSupport = this.clampingLegs ? 0.035 : 0;
+        const spurSupportBonus = Math.min(spurAverage, 0.5) * 0.06;
+        let counterBalanceEffect = 0;
+        if (controlSystem?.counterBalanceDirection) {
+          const correctDirection = -Math.sign(relRoll);
+          counterBalanceEffect = correctDirection === controlSystem.counterBalanceDirection
+            ? 0.045
+            : -0.07;
+        }
+        this.stability = MathUtils.clamp(
+          1.0 - (totalDisplacement / 1.1) * (1.2 - this.grip * 0.4) +
+            clampSupport + spurSupportBonus + counterBalanceEffect +
+            (controlSystem?.recoveryAssist || 0),
+          0,
+          1.0
+        );
+
+        // 14. Compute the free hand position, including controller counterbalance.
+        const freeArmOffset = new THREE.Vector3(-0.45 * Math.sign(relRoll || 1), 0.7, -0.1)
+          .applyQuaternion(this.orientation);
+        if (controlSystem?.counterBalanceDirection) {
+          freeArmOffset.x += controlSystem.counterBalanceDirection * 0.3;
+        }
+        this.freeHandPos.copy(this.seatPosition).add(freeArmOffset);
+
+        // 15. Evaluate Failure & Disqualification Conditions
+        if (this.stability <= 0.02 || this.grip <= 0.05) {
+          this.isBuckedOff = true;
+          this.dqReason = "BUCKED OFF (LOST SEAT BALANCE)";
+        }
+      }
+    }
+
+    // =========================================================================
+    // 5. ROPE CONSTRAINT & TENSION SYSTEM
+    // Simulates dynamic tension between bull rigging and rider's wrap glove.
+    // =========================================================================
+    class RopeConstraint {
+      constructor() {
+        this.tension = 0.0;
+        this.currentLength = CONFIG.ropeRestLength;
+      }
+
+      solve(handPos, seatPos, comPos, additionalTension = 0) {
+        // Distance from rider chest/COM to hand anchor
+        const dist = handPos.distanceTo(comPos);
+        const stretch = Math.max(0, dist - (CONFIG.ropeRestLength + 0.35));
+
+        // Spring-damper force calculation (Hooke's Law)
+        this.tension = stretch * CONFIG.ropeStiffness + additionalTension;
+        return this.tension;
+      }
+    }
+
+    // =========================================================================
+    // 6. LEAN-BACK DANGER ZONE SYSTEM
+    // Evaluates rider spine relative to bull buck trajectory. Leaning back
+    // while the bull drops creates a massive lever-arm whipping ejection.
+    // =========================================================================
+    class DangerZoneSystem {
+      constructor() {
+        this.isActive = false;
+        this.severity = 0.0;
+      }
+
+      evaluate(bull, rider) {
+        const bullPitch = MathUtils.getPitch(bull.orientation);
+        const riderPitch = MathUtils.getPitch(rider.orientation);
+        const relPitch = riderPitch - bullPitch;
+
+        // Condition: Bull diving forward (pitch < 0) AND rider leaning backward (relative pitch < threshold)
+        if (bullPitch < CONFIG.dangerBullDiveThreshold && relPitch < CONFIG.dangerBackPitchThreshold) {
+          this.isActive = true;
+          const diveMagnitude = Math.abs(bullPitch - CONFIG.dangerBullDiveThreshold);
+          const leanMagnitude = Math.abs(relPitch - CONFIG.dangerBackPitchThreshold);
+          this.severity = MathUtils.clamp((diveMagnitude + leanMagnitude) * 2.0, 0, 1.0);
+        } else {
+          this.isActive = false;
+          this.severity = 0.0;
+        }
+      }
+    }
+
+    // =========================================================================
+    // 7. ARBITER: COLLISION & DISQUALIFICATION DETECTOR
+    // Monitors Free Hand contacts with bull hull.
+    // =========================================================================
+    class RulesArbiter {
+      static check(bull, rider) {
+        if (rider.isDisqualified || rider.isBuckedOff) return;
+
+        // Free hand collision sphere test against bull body
+        // Bull modeled as an oriented bounding capsule between neck and flank
+        const bullCenter = bull.position.clone();
+        const distToBull = rider.freeHandPos.distanceTo(bullCenter);
+
+        if (distToBull < (0.65 + CONFIG.freeHandProximityThreshold)) {
+          rider.isDisqualified = true;
+          rider.dqReason = "DISQUALIFIED: FREE HAND CONTACT WITH BULL";
+        }
+      }
+    }
+
+    // =========================================================================
+    // 8. INPUT CONTROLLER
+    // Dynamic input smoothing for body weight shifts and spur clamping.
+    // =========================================================================
+    class InputController {
+      constructor() {
+        this.keys = {};
+        window.addEventListener('keydown', e => this.keys[e.code] = true);
+        window.addEventListener('keyup', e => this.keys[e.code] = false);
+      }
+
+      poll(rider, recenter = false) {
+        let pitchInput = 0.0;
+        let rollInput = 0.0;
+
+        if (this.keys['KeyW'] || this.keys['ArrowUp']) pitchInput += 1.0;   // Lean forward
+        if (this.keys['KeyS'] || this.keys['ArrowDown']) pitchInput -= 1.0; // Lean back
+        if (this.keys['KeyA'] || this.keys['ArrowLeft']) rollInput -= 1.0;  // Lean left
+        if (this.keys['KeyD'] || this.keys['ArrowRight']) rollInput += 1.0; // Lean right
+
+        // X recenter takes precedence over steering while retaining the clamp key.
+        if (!recenter) {
+          rider.desiredLean.x = MathUtils.lerp(rider.desiredLean.x, rollInput, 0.15);
+          rider.desiredLean.y = MathUtils.lerp(rider.desiredLean.y, pitchInput, 0.15);
+        }
+        rider.clampingLegs = !!this.keys['Space'];
+      }
+    }
+    // =========================================================================
+    // 8. GAMEPAD MANAGER
+    // Preserves analog left-stick steering and supplies the active pad to controls.
+    // =========================================================================
+    class GamepadManager {
+
+      constructor() {
+
+        this.connected = false;
+        this.deadzone = 0.15;
+        this.currentPad = null;
+
+        window.addEventListener(
+          'gamepadconnected',
+          (e) => {
+
+            console.log(
+              'Controller Connected:',
+              e.gamepad.id
+            );
+
+            this.connected = true;
+          }
+        );
+
+        window.addEventListener(
+          'gamepaddisconnected',
+          () => {
+
+            console.log(
+              'Controller Disconnected'
+            );
+
+            this.connected = false;
+          }
+        );
+      }
+
+      applyDeadzone(val) {
+
+        if (Math.abs(val) < this.deadzone)
+          return 0;
+
+        return val;
+      }
+
+      poll(rider) {
+        const pad =
+          navigator.getGamepads()[0];
+
+        this.currentPad = pad || null;
+        if (!pad)
+          return;
+
+        const recentering = pad.buttons[2]?.pressed || (pad.buttons[2]?.value || 0) > 0.5;
+        if (recentering) return;
+
+        const x =
+          this.applyDeadzone(
+            pad.axes[0]
+          );
+
+        const y =
+          this.applyDeadzone(
+            pad.axes[1]
+          );
+
+        rider.desiredLean.x =
+          MathUtils.lerp(
+            rider.desiredLean.x,
+            x,
+            0.15
+          );
+
+        rider.desiredLean.y =
+          MathUtils.lerp(
+            rider.desiredLean.y,
+            -y,
+            0.15
+          );
+
+      }
+    }
+
+    // =========================================================================
+    // 9. RIDER CONTROL SYSTEM
+    // Maps standard gamepad inputs to rider actions and owns action cooldowns.
+    // =========================================================================
+    class RiderControlSystem {
+      constructor() {
+        this.leftSpur = 0;
+        this.rightSpur = 0;
+        this.legClamp = false;
+        this.focusMode = false;
+        this.recoveryCooldown = 0;
+        this.focusCooldown = 0;
+        this.counterBalanceDirection = 0;
+        this.recoveryAssist = 0;
+        this.focusDuration = 0;
+        this.previousButtons = {};
+      }
+
+      // Safely reads standard gamepad button values as analog pressure.
+      readButton(pad, index) {
+        const button = pad?.buttons?.[index];
+        if (!button) return 0;
+        return MathUtils.clamp(
+          typeof button.value === 'number' ? button.value : (button.pressed ? 1 : 0),
+          0,
+          1
+        );
+      }
+
+      // Updates gamepad actions, keyboard clamp compatibility, and timed abilities.
+      update(dt, rider, pad, keyboard = {}) {
+        this.recoveryCooldown = Math.max(0, this.recoveryCooldown - dt);
+        this.focusCooldown = Math.max(0, this.focusCooldown - dt);
+        this.recoveryAssist = Math.max(0, this.recoveryAssist - dt * 0.12);
+
+        if (this.focusMode) {
+          this.focusDuration = Math.max(0, this.focusDuration - dt);
+          if (this.focusDuration === 0) this.focusMode = false;
+        }
+
+        this.leftSpur = this.readButton(pad, 6);
+        this.rightSpur = this.readButton(pad, 7);
+        this.legClamp = !!keyboard.Space || this.readButton(pad, 0) > 0.5;
+        rider.clampingLegs = this.legClamp;
+
+        // LB and RB move the free hand left and right; pressing both cancels.
+        const leftCounter = this.readButton(pad, 4) > 0.5;
+        const rightCounter = this.readButton(pad, 5) > 0.5;
+        this.counterBalanceDirection = leftCounter === rightCounter
+          ? 0
+          : (leftCounter ? -1 : 1);
+
+        // X holds the rider's lean gradually toward a neutral posture.
+        if (this.readButton(pad, 2) > 0.5) {
+          const recenterAmount = Math.min(1, dt * 1.6);
+          rider.desiredLean.x = MathUtils.lerp(rider.desiredLean.x, 0, recenterAmount);
+          rider.desiredLean.y = MathUtils.lerp(rider.desiredLean.y, 0, recenterAmount);
+        }
+
+        // B and Y activate once per press, preventing repeated activation while held.
+        const recoveryPressed = this.readButton(pad, 1) > 0.5;
+        if (recoveryPressed && !this.previousButtons.recovery && this.recoveryCooldown === 0) {
+          this.recoveryAssist = 0.12;
+          this.recoveryCooldown = 10;
+        }
+
+        const focusPressed = this.readButton(pad, 3) > 0.5;
+        if (focusPressed && !this.previousButtons.focus && this.focusCooldown === 0) {
+          this.focusMode = true;
+          this.focusDuration = 4;
+          this.focusCooldown = 14;
+        }
+
+        this.previousButtons.recovery = recoveryPressed;
+        this.previousButtons.focus = focusPressed;
+      }
+    }
+
+    class RiderPressureAnalysis {
+
+      constructor() {
+
+        this.leftBias = 0;
+        this.rightBias = 0;
+
+        this.forwardBias = 0;
+        this.backwardBias = 0;
+
+        this.throwOpportunity = 0;
+      }
+
+      update(rider, rope, dangerZone) {
+
+        this.leftBias =
+          Math.max(
+            0,
+            -rider.desiredLean.x
+          );
+
+        this.rightBias =
+          Math.max(
+            0,
+            rider.desiredLean.x
+          );
+
+        this.forwardBias =
+          Math.max(
+            0,
+            rider.desiredLean.y
+          );
+
+        this.backwardBias =
+          Math.max(
+            0,
+            -rider.desiredLean.y
+          );
+
+        this.throwOpportunity =
+
+          (1 - rider.stability) * 0.50 +
+
+          rider.fatigue * 0.20 +
+
+          (
+            rope.tension /
+            CONFIG.maxRopeTension
+          ) * 0.20 +
+
+          (
+            dangerZone.isActive ?
+              0.10 : 0
+          );
+      }
+    }
+
+    // =========================================================================
+    // 9. BULL BEHAVIOR AI
+    // Selects aggression from rider pressure, then targets rider weaknesses
+    // with timed attack moves when balance becomes critical.
+    // =========================================================================
+    class BullBehaviorAI {
+      constructor(bull) {
+        this.bull = bull;
+        this.state = 'CALM';
+        this.activeMove = 'BUCK';
+        this.currentMove = 'BUCK';
+        this.nextMove = 'DOUBLE_BUCK';
+        this.moveTimeRemaining = 0;
+        this.previousMove = null;
+        this.recentMoves = [];
+        this.baseBehavior = {
+          intensity: bull.intensity,
+          spinRate: bull.spinRate,
+          frequency: bull.frequency
+        };
+        this.stateMultipliers = {
+          CALM: { intensity: 0.75, spinRate: 0.7, frequency: 0.8 },
+          PRESSURE: { intensity: 1.0, spinRate: 1.0, frequency: 1.0 },
+          ATTACK: { intensity: 1.3, spinRate: 1.35, frequency: 1.15 },
+          FINISH: { intensity: 1.65, spinRate: 1.7, frequency: 1.35 }
+        };
+        this.bull.startMove(this.currentMove);
+        this.nextMove = this.selectMove({});
+        this.scheduleNextMove();
+      }
+
+      // Keeps tuning controls as the AI's baseline instead of fighting them.
+      setBaseline(property, value) {
+        if (!Object.hasOwn(this.baseBehavior, property)) return;
+        this.baseBehavior[property] = value;
+        this.bull[property] = value;
+      }
+
+      // Updates aggression and attack timing from current rider pressure.
+      update(dt, analysis, rider) {
+        const pressure = MathUtils.clamp(analysis.throwOpportunity, 0, 1);
+        if (pressure >= 0.72 || rider.stability <= 0.15) {
+          this.state = 'FINISH';
+        } else if (pressure >= 0.48 || rider.stability <= 0.35) {
+          this.state = 'ATTACK';
+        } else if (pressure >= 0.22) {
+          this.state = 'PRESSURE';
+        } else {
+          this.state = 'CALM';
+        }
+
+        this.moveTimeRemaining -= dt;
+        if (
+          this.moveTimeRemaining <= 0 &&
+          !rider.isBuckedOff &&
+          !rider.isDisqualified
+        ) {
+          this.startPlannedMove(analysis);
+        }
+
+        this.applyBehavior();
+      }
+
+      // Weights moves by personality and rider weakness, then samples a varied chain.
+      selectMove(analysis) {
+        const names = Object.keys(this.bull.moveLibrary.moves);
+        const personalityWeights = this.bull.moveLibrary.getPersonalityWeights(this.bull.personality);
+        const leftBias = analysis.leftBias || 0;
+        const rightBias = analysis.rightBias || 0;
+        const backwardBias = analysis.backwardBias || 0;
+        const throwOpportunity = MathUtils.clamp(analysis.throwOpportunity || 0, 0, 1);
+        const weights = names.map(name => {
+          let weight = personalityWeights[name] || 1;
+          if (name === 'LEFT_DROP') weight *= 1 + leftBias * 5;
+          if (name === 'RIGHT_DROP') weight *= 1 + rightBias * 5;
+          if (name === 'HARD_KICK') weight *= 1 + backwardBias * 4;
+          if (name === 'SPIN_REVERSAL' || name === 'DOUBLE_BUCK') {
+            weight *= 1 + throwOpportunity * 3.5;
+          }
+          if (name === this.previousMove) weight *= 0.12;
+          if (this.recentMoves.includes(name)) weight *= 0.55;
+          const chainVariation = this.bull.personality === 'Widowmaker'
+            ? 0.35 + Math.random() * 1.5
+            : 0.75 + Math.random() * 0.5;
+          return weight * chainVariation;
+        });
+        const total = weights.reduce((sum, weight) => sum + weight, 0);
+        let selection = Math.random() * total;
+        for (let index = 0; index < names.length; index++) {
+          selection -= weights[index];
+          if (selection <= 0) return names[index];
+        }
+        return names[names.length - 1];
+      }
+
+      // Keeps moves separated by a short recovery interval for plausible pacing.
+      scheduleNextMove() {
+        const speedScale = MathUtils.clamp(this.bull.frequency / 1.8, 0.65, 1.5);
+        const recovery = 0.65 + Math.random() * 0.8;
+        this.moveTimeRemaining = this.bull.moveDuration / speedScale + recovery;
+      }
+
+      // Commits the planned move, records the chain, and plans its successor.
+      startPlannedMove(analysis) {
+        this.currentMove = this.nextMove;
+        this.activeMove = this.currentMove;
+        this.bull.startMove(this.currentMove);
+        this.previousMove = this.currentMove;
+        this.recentMoves.push(this.currentMove);
+        if (this.recentMoves.length > 3) this.recentMoves.shift();
+        this.nextMove = this.selectMove(analysis);
+        this.scheduleNextMove();
+      }
+
+      // Applies global aggression without reinstating continuous bull rotation.
+      applyBehavior() {
+        const state = this.stateMultipliers[this.state];
+        this.bull.intensity = MathUtils.clamp(
+          this.baseBehavior.intensity * state.intensity,
+          0.2,
+          2.5
+        );
+        this.bull.frequency = MathUtils.clamp(
+          this.baseBehavior.frequency * state.frequency,
+          0.5,
+          3.5
+        );
+        this.bull.spinRate = MathUtils.clamp(
+          this.baseBehavior.spinRate * state.spinRate,
+          -6,
+          6
+        );
+      }
+    }
+
+    // =========================================================================
+    // 10. THREE.JS RENDERING & DEBUG VECTOR ENGINE
+    // =========================================================================
+    class PhysicsLabEngine {
+      constructor() {
+        this.container = document.getElementById('canvas-container');
+        this.scene = new THREE.Scene();
+        this.scene.background = new THREE.Color(0x0e1117);
+        this.scene.fog = new THREE.Fog(0x0e1117, 10, 35);
+
+        this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 100);
+        this.camera.position.set(4.5, 3.2, 5.0);
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+        this.renderer.shadowMap.enabled = true;
+        this.container.appendChild(this.renderer.domElement);
+
+        this.initLights();
+        this.initArena();
+        this.initEntities();
+        this.initDebugVisualizers();
+
+        window.addEventListener('resize', () => this.onResize());
+
+        // Physics Components
+        this.bull = new BullKinematics();
+        this.bull.setPersonality(
+          "DustDevil"
+        );
+        this.rider = new RiderBiomechanics();
+        this.rope = new RopeConstraint();
+        this.dangerZone = new DangerZoneSystem();
+        this.input = new InputController();
+        this.gamepad = new GamepadManager();
+        this.controls = new RiderControlSystem();
+        this.analysis = new RiderPressureAnalysis();
+        this.behaviorAI = new BullBehaviorAI(this.bull);
+        this.accumulator = 0.0;
+        this.lastTime = performance.now();
+
+        // Expose reset globally
+        window.resetSim = () => this.reset();
+        document.getElementById('btn-reset').addEventListener('click', () => this.reset());
+
+        this.hookUI();
+      }
+
+      initLights() {
+        const ambient = new THREE.AmbientLight(0xffffff, 0.4);
+        this.scene.add(ambient);
+
+        const arenaLight = new THREE.SpotLight(0xffeedd, 1.8);
+        arenaLight.position.set(0, 10, 5);
+        arenaLight.angle = Math.PI / 3;
+        arenaLight.penumbra = 0.4;
+        arenaLight.castShadow = true;
+        this.scene.add(arenaLight);
+      }
+
+      initArena() {
+        // Arena dirt floor
+        const floorGeo = new THREE.CylinderGeometry(8, 8, 0.4, 32);
+        const floorMat = new THREE.MeshStandardMaterial({ color: 0x3d2b1f, roughness: 0.9 });
+        const floor = new THREE.Mesh(floorGeo, floorMat);
+        floor.position.y = -0.2;
+        floor.receiveShadow = true;
+        this.scene.add(floor);
+
+        // Arena Fence Ring
+        const ringGeo = new THREE.TorusGeometry(8, 0.05, 8, 32);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x7f8c8d });
+        const ring = new THREE.Mesh(ringGeo, ringMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = 1.0;
+        this.scene.add(ring);
+      }
+
+      initEntities() {
+        // Bull Visual Body (Torso, Shoulders, Head)
+        this.bullMeshGroup = new THREE.Group();
+
+        const barrelGeo = new THREE.CylinderGeometry(0.55, 0.65, 2.2, 16);
+        barrelGeo.rotateX(Math.PI / 2);
+        const bullMat = new THREE.MeshStandardMaterial({ color: 0x221c16, roughness: 0.7 });
+        this.bullBarrel = new THREE.Mesh(barrelGeo, bullMat);
+        this.bullBarrel.castShadow = true;
+        this.bullMeshGroup.add(this.bullBarrel);
+
+        // Bull Head & Horns
+        const headGeo = new THREE.BoxGeometry(0.4, 0.45, 0.6);
+        const headMat = new THREE.MeshStandardMaterial({ color: 0x151210 });
+        const head = new THREE.Mesh(headGeo, headMat);
+        head.position.set(0, 0.4, 1.2);
+        this.bullMeshGroup.add(head);
+
+        const hornGeo = new THREE.ConeGeometry(0.08, 0.5, 8);
+        hornGeo.rotateZ(Math.PI / 2);
+        const hornMat = new THREE.MeshStandardMaterial({ color: 0xecf0f1, roughness: 0.3 });
+        const leftHorn = new THREE.Mesh(hornGeo, hornMat);
+        leftHorn.position.set(0.35, 0.55, 1.2);
+        const rightHorn = new THREE.Mesh(hornGeo, hornMat);
+        rightHorn.rotation.y = Math.PI;
+        rightHorn.position.set(-0.35, 0.55, 1.2);
+        this.bullMeshGroup.add(leftHorn);
+        this.bullMeshGroup.add(rightHorn);
+
+        // Rigging Pad
+        const padGeo = new THREE.BoxGeometry(0.7, 0.1, 0.35);
+        const padMat = new THREE.MeshStandardMaterial({ color: 0x78281f });
+        const pad = new THREE.Mesh(padGeo, padMat);
+        pad.position.set(0, 0.55, 0.35);
+        this.bullMeshGroup.add(pad);
+
+        this.scene.add(this.bullMeshGroup);
+
+        // Rider Visual Body (Torso, Head, Limbs)
+        this.riderMeshGroup = new THREE.Group();
+
+        const torsoGeo = new THREE.CylinderGeometry(0.22, 0.18, CONFIG.riderTorsoLength, 12);
+        const torsoMat = new THREE.MeshStandardMaterial({ color: 0x2980b9, roughness: 0.5 });
+        this.riderTorso = new THREE.Mesh(torsoGeo, torsoMat);
+        this.riderTorso.castShadow = true;
+        this.riderMeshGroup.add(this.riderTorso);
+
+        const riderHeadGeo = new THREE.SphereGeometry(0.16, 16, 16);
+        const riderHeadMat = new THREE.MeshStandardMaterial({ color: 0xd35400 });
+        this.riderHead = new THREE.Mesh(riderHeadGeo, riderHeadMat);
+        this.riderHead.position.set(0, CONFIG.riderTorsoLength * 0.55 + 0.15, 0);
+        this.riderMeshGroup.add(this.riderHead);
+
+        this.scene.add(this.riderMeshGroup);
+      }
+
+      initDebugVisualizers() {
+        // Visual Line for Rope
+        const ropeGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+        this.ropeLine = new THREE.Line(ropeGeo, new THREE.LineBasicMaterial({ color: 0x2ecc71, linewidth: 3 }));
+        this.scene.add(this.ropeLine);
+
+        // Rider COM Sphere (Yellow)
+        const comGeo = new THREE.SphereGeometry(0.09, 12, 12);
+        this.comMarker = new THREE.Mesh(comGeo, new THREE.MeshBasicMaterial({ color: 0xf1c40f }));
+        this.scene.add(this.comMarker);
+
+        // Target Desired COM Marker (Cyan)
+        const targetComGeo = new THREE.SphereGeometry(0.06, 12, 12);
+        this.targetComMarker = new THREE.Mesh(targetComGeo, new THREE.MeshBasicMaterial({ color: 0x00ffff }));
+        this.scene.add(this.targetComMarker);
+
+        // Free Hand Proximity Sphere Indicator (Orange)
+        const handGeo = new THREE.SphereGeometry(CONFIG.freeHandProximityThreshold, 12, 12);
+        this.freeHandMarker = new THREE.Mesh(handGeo, new THREE.MeshBasicMaterial({ color: 0xe67e22, wireframe: true }));
+        this.scene.add(this.freeHandMarker);
+      }
+
+      hookUI() {
+        const bind = (id, obj, prop, scale = 1, suffix = '') => {
+          const el = document.getElementById(id);
+          const label = document.getElementById(id.replace('param-', 'label-'));
+          el.addEventListener('input', e => {
+            const v = parseFloat(e.target.value);
+            const value = v * scale;
+            obj[prop] = value;
+            if (obj === this.bull) this.behaviorAI.setBaseline(prop, value);
+            if (label) label.innerText = v + suffix;
+          });
+        };
+
+        bind('param-freq', this.bull, 'frequency', 1, ' Hz');
+        bind('param-intensity', this.bull, 'intensity', 1, '');
+        bind('param-spin', this.bull, 'spinRate', 1, ' rad/s');
+        bind('param-stiffness', CONFIG, 'muscleStiffnessBase', 1, ' N*m');
+        bind('param-rope-k', CONFIG, 'ropeStiffness', 1, ' N/m');
+
+        const profileSelect = document.getElementById('bull-profile-select');
+        profileSelect.addEventListener('change', () => {
+          this.bull.moveLibrary.setProfile(profileSelect.value);
+          const profile = this.bull.moveLibrary.activeProfile;
+          if (profile.personality) this.bull.setPersonality(profile.personality);
+          this.bull.startMove(this.bull.currentMove);
+          document.getElementById('label-bull-profile').innerText = profileSelect.value;
+        });
+      }
+
+      // Loads profile JSON when hosted; built-in moves remain available as fallback.
+      async loadMotionProfiles() {
+        const result = await this.bull.moveLibrary.loadProfiles();
+        const select = document.getElementById('bull-profile-select');
+        select.replaceChildren();
+        for (const [id, profile] of result.profiles) {
+          const option = document.createElement('option');
+          option.value = id;
+          option.textContent = profile.name || id;
+          select.appendChild(option);
+        }
+        const profileId = result.profiles.has(result.defaultProfile)
+          ? result.defaultProfile
+          : result.profiles.keys().next().value;
+        select.value = profileId;
+        this.bull.moveLibrary.setProfile(profileId);
+        const profile = this.bull.moveLibrary.activeProfile;
+        if (profile.personality) this.bull.setPersonality(profile.personality);
+        this.bull.startMove(this.bull.currentMove);
+        document.getElementById('label-bull-profile').innerText = profileId;
+      }
+
+      reset() {
+        this.bull = new BullKinematics();
+        this.bull.setPersonality('DustDevil');
+        this.behaviorAI = new BullBehaviorAI(this.bull);
+        const selectedProfile = document.getElementById('bull-profile-select').value;
+        if (this.bull.moveLibrary.profiles.has(selectedProfile)) {
+          this.bull.moveLibrary.setProfile(selectedProfile);
+          const profile = this.bull.moveLibrary.activeProfile;
+          if (profile.personality) this.bull.setPersonality(profile.personality);
+          this.bull.startMove(this.bull.currentMove);
+        }
+        this.controls = new RiderControlSystem();
+        this.rider.reset();
+        this.rope.tension = 0;
+        this.dangerZone.isActive = false;
+        this.dangerZone.severity = 0;
+        this.analysis.update(this.rider, this.rope, this.dangerZone);
+        document.getElementById('dq-overlay').classList.remove('visible');
+      }
+
+      onResize() {
+        this.camera.aspect = window.innerWidth / window.innerHeight;
+        this.camera.updateProjectionMatrix();
+        this.renderer.setSize(window.innerWidth, window.innerHeight);
+      }
+
+      // =======================================================================
+      // MAIN RUN LOOP: Fixed Physics Sub-Stepping (120Hz)
+      // =======================================================================
+      start() {
+        const tick = (now) => {
+          requestAnimationFrame(tick);
+
+          const dt = Math.min((now - this.lastTime) / 1000, 0.1);
+          this.lastTime = now;
+          this.accumulator += dt;
+
+          this.gamepad.poll(this.rider);
+          const recentering = this.gamepad.currentPad?.buttons[2]?.pressed ||
+            (this.gamepad.currentPad?.buttons[2]?.value || 0) > 0.5;
+          this.input.poll(this.rider, !!recentering);
+
+          while (this.accumulator >= CONFIG.fixedDt) {
+            this.controls.update(
+              CONFIG.fixedDt,
+              this.rider,
+              this.gamepad.currentPad,
+              this.input.keys
+            );
+
+            // 1. Advance Bull Kinematics
+            this.bull.update(CONFIG.fixedDt);
+
+            // 2. Evaluate Lean-Back Danger Zone
+            this.dangerZone.evaluate(this.bull, this.rider);
+            // 3. Advance Rider Biomechanics with constraints
+            this.rider.update(
+              CONFIG.fixedDt,
+              this.bull,
+              this.rope,
+              this.dangerZone,
+              this.controls
+            );
+            this.analysis.update(this.rider, this.rope, this.dangerZone);
+            this.behaviorAI.update(CONFIG.fixedDt, this.analysis, this.rider);
+
+            // 4. Free Hand & Rules Check
+            RulesArbiter.check(this.bull, this.rider);
+
+            this.accumulator -= CONFIG.fixedDt;
+          }
+
+          this.syncVisuals();
+          this.updateHUD();
+          this.renderer.render(this.scene, this.camera);
+        };
+        requestAnimationFrame(tick);
+      }
+
+      syncVisuals() {
+        // Sync Bull Mesh
+        this.bullMeshGroup.position.copy(this.bull.position);
+        this.bullMeshGroup.quaternion.copy(this.bull.orientation);
+
+        // Sync Rider Torso (Seat Anchor to Spine Vector)
+        this.riderMeshGroup.position.copy(this.rider.seatPosition);
+        this.riderMeshGroup.quaternion.copy(this.rider.orientation);
+
+        // Sync Rope Segment
+        const ropePts = [this.rider.ropeGlovePos, this.rider.centerOfMass];
+        this.ropeLine.geometry.setFromPoints(ropePts);
+        this.ropeLine.material.color.setHex(this.rope.tension > CONFIG.maxRopeTension * 0.7 ? 0xe74c3c : 0x2ecc71);
+
+        // Markers
+        this.comMarker.position.copy(this.rider.centerOfMass);
+        this.freeHandMarker.position.copy(this.rider.freeHandPos);
+
+        const desiredWorld = this.rider.seatPosition.clone().add(
+          new THREE.Vector3(this.rider.desiredLean.x * 0.4, 0.6, this.rider.desiredLean.y * 0.4)
+            .applyQuaternion(this.bull.orientation)
+        );
+        this.targetComMarker.position.copy(desiredWorld);
+
+        // Camera Smooth Target Tracking
+        const lookTarget = this.bull.position.clone().add(new THREE.Vector3(0, 0.6, 0));
+        this.camera.lookAt(lookTarget);
+      }
+
+      updateHUD() {
+        document.getElementById('stat-tension').innerText = `${Math.round(this.rope.tension)} N`;
+        document.getElementById('stat-bull-pitch').innerText = `${(MathUtils.getPitch(this.bull.orientation) * 57.3).toFixed(1)}°`;
+        document.getElementById('stat-bull-roll').innerText = `${(MathUtils.getRoll(this.bull.orientation) * 57.3).toFixed(1)}°`;
+        document.getElementById('stat-bull-yaw').innerText = `${this.bull.angularVelocity.y.toFixed(2)} rad/s`;
+        document.getElementById('stat-rider-pitch').innerText = `${(MathUtils.getPitch(this.rider.orientation) * 57.3).toFixed(1)}°`;
+
+        const relPitch = MathUtils.getPitch(this.rider.orientation) - MathUtils.getPitch(this.bull.orientation);
+        document.getElementById('stat-rel-pitch').innerText = `${(relPitch * 57.3).toFixed(1)}°`;
+
+        const handDist = this.rider.freeHandPos.distanceTo(this.bull.position);
+        document.getElementById('stat-free-hand').innerText = `${handDist.toFixed(2)} m`;
+        document.getElementById('stat-time').innerText = `${this.rider.timeElapsed.toFixed(2)} s`;
+        document.getElementById('stat-ai-state').innerText = this.behaviorAI.state;
+        document.getElementById('stat-ai-move').innerText = this.behaviorAI.activeMove || 'NONE';
+        document.getElementById('stat-current-move').innerText = this.bull.currentMove;
+        document.getElementById('stat-next-move').innerText = this.behaviorAI.nextMove;
+        document.getElementById('stat-left-spur').innerText = `${Math.round(this.controls.leftSpur * 100)}%`;
+        document.getElementById('stat-right-spur').innerText = `${Math.round(this.controls.rightSpur * 100)}%`;
+        document.getElementById('stat-recovery-cooldown').innerText = this.controls.recoveryCooldown > 0
+          ? `${this.controls.recoveryCooldown.toFixed(1)} s`
+          : 'READY';
+        document.getElementById('stat-focus-state').innerText = this.controls.focusMode ? 'ACTIVE' : 'OFF';
+        document.getElementById('stat-focus-cooldown').innerText = this.controls.focusCooldown > 0
+          ? `${this.controls.focusCooldown.toFixed(1)} s`
+          : 'READY';
+
+        // Meters
+        const stabPct = Math.round(this.rider.stability * 100);
+        document.getElementById('val-stability').innerText = `${stabPct}%`;
+        const stabMeter = document.getElementById('meter-stability');
+        stabMeter.style.width = `${stabPct}%`;
+        stabMeter.style.backgroundColor = stabPct < 30 ? '#e74c3c' : stabPct < 65 ? '#f39c12' : '#2ecc71';
+
+        const gripPct = Math.round(this.rider.grip * 100);
+        document.getElementById('val-grip').innerText = `${gripPct}%`;
+        document.getElementById('meter-grip').style.width = `${gripPct}%`;
+
+        const fatPct = Math.round(this.rider.fatigue * 100);
+        document.getElementById('val-fatigue').innerText = `${fatPct}%`;
+        document.getElementById('meter-fatigue').style.width = `${fatPct}%`;
+
+        // Danger Zone Banner
+        const dangerBanner = document.getElementById('danger-banner');
+        if (this.dangerZone.isActive) {
+          dangerBanner.classList.add('active');
+        } else {
+          dangerBanner.classList.remove('active');
+        }
+
+        // DQ Overlay
+        if (this.rider.isDisqualified || this.rider.isBuckedOff) {
+          const overlay = document.getElementById('dq-overlay');
+          document.getElementById('dq-header').innerText = this.rider.isDisqualified ? "DISQUALIFIED" : "BUCKED OFF";
+          document.getElementById('dq-msg').innerText = this.rider.dqReason;
+          overlay.classList.add('visible');
+        }
+      }
+    }
+
+    // Run Engine
+    window.addEventListener('DOMContentLoaded', () => {
+      const lab = new PhysicsLabEngine();
+      lab.loadMotionProfiles()
+        .catch(error => {
+          console.error('Bull motion profile loading failed; using built-in profiles.', error);
+          document.getElementById('label-bull-profile').innerText = 'BUILT-IN (JSON LOAD FAILED)';
+        })
+        .finally(() => lab.start());
+    });
+  </script>
+</body>
+
+</html>
