@@ -12,8 +12,8 @@ import { PhysicsVisualizer } from '../debug/PhysicsVisualizer';
 import { InputManager } from '../input/InputManager';
 import { RiderControlSystem } from '../input/RiderControlSystem';
 import { BullAIState, BullBehaviorAI } from '../physics/BullBehaviorAI';
-import { BullKinematics } from '../physics/BullKinematics';
-import { BullPersonality, MoveName } from '../physics/BullProfiles';
+import { BullKinematics, RidePhase } from '../physics/BullKinematics';
+import { BULL_PROFILES, BullPersonality, MoveName } from '../physics/BullProfiles';
 import { DangerZoneSystem } from '../physics/DangerZoneSystem';
 import { LegKinematics } from '../physics/LegKinematics';
 import { RiderBiomechanics } from '../physics/RiderBiomechanics';
@@ -30,7 +30,14 @@ export interface CalloutProjections {
   bullHead: ScreenProjection;
 }
 
+export interface EngineUiSync {
+  profileId?: BullPersonality;
+  cameraPreset?: CameraPreset;
+  toggleLabOverlay?: boolean;
+}
+
 export interface TelemetrySnapshot {
+  ridePhase: RidePhase;
   tension: number;
   bullPitchDeg: number;
   bullRollDeg: number;
@@ -63,10 +70,13 @@ export interface TelemetrySnapshot {
   leftKneePct: number;
   rightKneePct: number;
   kneeSqueezePct: number;
+  ropeWrapPullPct: number;
   clampingLegs: boolean;
   recoveryCooldown: number;
   focusMode: boolean;
   focusCooldown: number;
+  pocketDropCooldown: number;
+  lastControllerAction: string;
   stabilityPct: number;
   gripPct: number;
   fatiguePct: number;
@@ -82,6 +92,9 @@ export interface TelemetrySnapshot {
   callouts: CalloutProjections;
 }
 
+const CAMERA_CYCLE: CameraPreset[] = ['broadcast', 'chute', 'side', 'overhead'];
+const PROFILE_ORDER = Object.keys(BULL_PROFILES) as BullPersonality[];
+
 const _interpBullPos = new THREE.Vector3();
 const _interpBullQuat = new THREE.Quaternion();
 const _interpSeatPos = new THREE.Vector3();
@@ -89,8 +102,8 @@ const _interpRiderQuat = new THREE.Quaternion();
 const _bullHeadPos = new THREE.Vector3();
 
 /**
- * Orchestrates the 120Hz fixed physics loop, Three.js scene synchronization,
- * scoring system, diagnostic vector visualization, and screen-projected callouts.
+ * Orchestrates the 120Hz fixed physics loop, Three.js chute-to-arena scene sync,
+ * full Xbox Standard Gamepad actions/haptics, scoring system, and telemetry projections.
  */
 export class PhysicsLabEngine {
   readonly config: SimulationConfig;
@@ -111,6 +124,8 @@ export class PhysicsLabEngine {
   readonly behaviorAI: BullBehaviorAI;
 
   private onTelemetry: (snapshot: TelemetrySnapshot) => void;
+  private onUiSync?: (sync: EngineUiSync) => void;
+  private currentCameraPreset: CameraPreset = 'broadcast';
   private rafId: number | null = null;
   private timeoutId: number | null = null;
   private running = false;
@@ -122,12 +137,14 @@ export class PhysicsLabEngine {
     container: HTMLElement,
     onTelemetry: (snapshot: TelemetrySnapshot) => void,
     onContextLoss?: (lost: boolean) => void,
+    onUiSync?: (sync: EngineUiSync) => void,
   ) {
     this.config = {
       ...DEFAULT_CONFIG,
       riderInertia: DEFAULT_CONFIG.riderInertia.clone(),
     };
     this.onTelemetry = onTelemetry;
+    this.onUiSync = onUiSync;
     this.timeStep = new TimeStep(this.config.physicsHz);
 
     this.sceneManager = new SceneManager(container, this.config);
@@ -146,10 +163,19 @@ export class PhysicsLabEngine {
     this.reset(true);
   }
 
+  nodForGate(): void {
+    if (this.bull.openChuteGate()) {
+      this.input.rumble(0.75, 0.45, 160);
+      this.pushTelemetryNow();
+    }
+  }
+
   setProfile(personality: BullPersonality): void {
     this.bull.setPersonality(personality);
     this.sceneManager.setBullAppearance(personality);
-    this.bull.startMove(this.bull.currentMove, true);
+    if (this.bull.ridePhase === 'RIDING') {
+      this.bull.startMove(this.bull.currentMove, true);
+    }
     this.pushTelemetryNow();
   }
 
@@ -172,6 +198,7 @@ export class PhysicsLabEngine {
   }
 
   setCameraPreset(preset: CameraPreset): void {
+    this.currentCameraPreset = preset;
     this.sceneManager.setCameraPreset(preset);
   }
 
@@ -220,19 +247,52 @@ export class PhysicsLabEngine {
       const renderDt = Math.min((now - this.lastRenderTime) / 1000, 0.1);
       this.lastRenderTime = now;
 
-      const { pad, rightStickX } = this.input.poll(this.rider.desiredLean);
+      const { pad, rightStickX, rightStickY } = this.input.poll(this.rider.desiredLean);
 
       const alpha = this.timeStep.step(now, (fixedDt) => {
         const wasEnded = this.rider.isDisqualified || this.rider.isBuckedOff;
 
-        const { clampingLegs } = this.controls.update(
+        const cmds = this.controls.update(
           fixedDt,
           this.rider.desiredLean,
           pad,
           this.input.keys,
           rightStickX,
+          rightStickY,
+          this.bull.ridePhase === 'IN_CHUTE',
         );
-        this.rider.clampingLegs = clampingLegs;
+        this.rider.clampingLegs = cmds.clampingLegs;
+
+        if (cmds.nodGate) {
+          this.bull.openChuteGate();
+          this.input.rumble(0.75, 0.45, 160);
+        }
+        if (cmds.togglePause) {
+          if (wasEnded) {
+            this.reset(true);
+            return;
+          }
+          this.timeStep.paused = !this.timeStep.paused;
+        }
+        if (cmds.toggleSlowMo) {
+          this.timeStep.timeScale = this.timeStep.timeScale === 1 ? 0.5 : 1;
+        }
+        if (cmds.cycleCamera) {
+          const idx = CAMERA_CYCLE.indexOf(this.currentCameraPreset);
+          const nextCam = CAMERA_CYCLE[(idx + 1) % CAMERA_CYCLE.length];
+          this.setCameraPreset(nextCam);
+          this.onUiSync?.({ cameraPreset: nextCam });
+        }
+        if (cmds.toggleCallouts) {
+          this.onUiSync?.({ toggleLabOverlay: true });
+        }
+        if (cmds.cycleBullDelta !== 0) {
+          const idx = PROFILE_ORDER.indexOf(this.bull.personality);
+          const nextProfile =
+            PROFILE_ORDER[(idx + cmds.cycleBullDelta + PROFILE_ORDER.length) % PROFILE_ORDER.length];
+          this.setProfile(nextProfile);
+          this.onUiSync?.({ profileId: nextProfile });
+        }
 
         this.bull.update(fixedDt);
 
@@ -280,6 +340,18 @@ export class PhysicsLabEngine {
           this.rider.isBuckedOff,
         );
 
+        // Dynamic Xbox controller haptics driven by hoof impacts, danger whip, & head-butts
+        if (this.bull.ridePhase !== 'IN_CHUTE' && !this.rider.isBuckedOff && !this.rider.isDisqualified) {
+          const gPulse = Math.max(0, (this.rider.lateralGForce - 0.5) * 0.35);
+          const dropPulse = this.bull.localAcceleration.y < -8 ? 0.45 : 0;
+          const impactPulse = this.rider.headButtImpactTimer > 0.35 ? 0.9 : 0;
+          const low = Math.max(impactPulse, dropPulse, this.dangerZone.severity * 0.45);
+          const high = Math.max(impactPulse * 0.7, gPulse);
+          if (low > 0.14 || high > 0.14) {
+            this.input.rumble(low, high, 65);
+          }
+        }
+
         if (
           !this.rider.qualifiedReached &&
           !this.rider.isDisqualified &&
@@ -287,10 +359,12 @@ export class PhysicsLabEngine {
           this.rider.timeElapsed >= this.config.qualifiedRideSeconds
         ) {
           this.rider.qualifiedReached = true;
+          this.input.rumble(0.8, 0.8, 220);
           this.events.emit('qualifiedRide', { timeElapsed: this.rider.timeElapsed });
         }
 
         if (!wasEnded && (this.rider.isDisqualified || this.rider.isBuckedOff)) {
+          this.input.rumble(1.0, 0.7, 260);
           if (this.rider.isDisqualified) {
             this.events.emit('disqualified', {
               reason: this.rider.dqReason,
@@ -332,6 +406,8 @@ export class PhysicsLabEngine {
           rightSpur: this.controls.rightSpur,
           leftKneeLift: this.controls.leftKneeLift,
           rightKneeLift: this.controls.rightKneeLift,
+          chuteGateAngle: this.bull.chuteGateAngle,
+          inChute: this.bull.ridePhase === 'IN_CHUTE',
         },
         renderDt,
       );
@@ -396,6 +472,7 @@ export class PhysicsLabEngine {
     this.sceneManager.projectToScreen(_bullHeadPos, bullHead);
 
     return {
+      ridePhase: this.bull.ridePhase,
       tension: Math.round(this.rope.tension),
       bullPitchDeg: bullPitch * 57.2958,
       bullRollDeg: bullRoll * 57.2958,
@@ -428,10 +505,13 @@ export class PhysicsLabEngine {
       leftKneePct: Math.round(this.controls.leftKneeLift * 100),
       rightKneePct: Math.round(this.controls.rightKneeLift * 100),
       kneeSqueezePct: Math.round(this.controls.kneeSqueeze * 100),
+      ropeWrapPullPct: Math.round(this.controls.ropeWrapPull * 100),
       clampingLegs: this.controls.legClamp,
       recoveryCooldown: this.controls.recoveryCooldown,
       focusMode: this.controls.focusMode,
       focusCooldown: this.controls.focusCooldown,
+      pocketDropCooldown: this.controls.pocketDropCooldown,
+      lastControllerAction: this.controls.lastControllerAction,
       stabilityPct: Math.round(this.rider.stability * 100),
       gripPct: Math.round(this.rider.grip * 100),
       fatiguePct: Math.round(this.rider.fatigue * 100),

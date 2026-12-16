@@ -37,6 +37,7 @@ interface ControlDockProps {
   onChangeTimeScale: (scale: number) => void;
   onTriggerRecovery: () => void;
   onTriggerFocus: () => void;
+  onTriggerPocketDrop: () => void;
   onReset: () => void;
 }
 
@@ -58,6 +59,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onChangeTimeScale,
   onTriggerRecovery,
   onTriggerFocus,
+  onTriggerPocketDrop,
   onReset,
 }) => {
   const [activeTab, setActiveTab] = useState<DockTab>('tuners');
@@ -127,14 +129,18 @@ export const ControlDock: React.FC<ControlDockProps> = ({
           {/* Rope Grip */}
           <div className="md:col-span-3 space-y-1">
             <div className="flex items-center justify-between text-xs">
-              <span className="text-slate-300 font-medium">Rope Grip</span>
+              <span className="text-slate-300 font-medium">
+                {telemetry.ropeWrapPullPct > 20 ? 'Rope Wrap Pull' : 'Rope Grip'}
+              </span>
               <span className="font-mono tabular-nums text-slate-100">
                 {telemetry.gripPct}% · {telemetry.tension} N
               </span>
             </div>
             <div className="h-2 w-full bg-black/60 rounded-sm overflow-hidden border border-white/5">
               <div
-                className="h-full bg-sky-500 transition-all duration-75"
+                className={`h-full transition-all duration-75 ${
+                  telemetry.ropeWrapPullPct > 20 ? 'bg-cyan-400' : 'bg-sky-500'
+                }`}
                 style={{ width: `${telemetry.gripPct}%` }}
               />
             </div>
@@ -210,12 +216,12 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               className="px-3 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Reset
+              Chute Reset
             </button>
           </div>
         </div>
 
-        {/* Navigation Tabs + Camera Selector */}
+        {/* Navigation Tabs + Callouts Toggle + Camera Selector */}
         <div className="flex flex-wrap items-center justify-between gap-2 py-2.5">
           <div className="flex items-center gap-1 p-1 bg-black/40 rounded-lg border border-white/5">
             <button
@@ -254,11 +260,10 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               }`}
             >
               <Gamepad2 className="w-3.5 h-3.5" />
-              Rider Controls
+              Xbox &amp; Keys
             </button>
           </div>
 
-          {/* Callouts Toggle & Camera Angles */}
           <div className="flex items-center gap-2">
             <button
               type="button"
@@ -450,79 +455,108 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         )}
 
         {activeTab === 'controls' && (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1 text-xs">
-            <div className="space-y-1.5">
-              <div className="font-semibold text-amber-400">
-                Body Movement (Left Stick / WASD)
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-1 text-[11px]">
+            <div className="space-y-1">
+              <div className="font-semibold text-amber-400 text-xs">
+                Sticks &amp; Triggers
               </div>
               <div className="text-slate-300 space-y-0.5">
                 <div>
-                  <span className="font-mono text-white">Left Stick / WASD</span>{' '}
-                  — Shift torso forward, back, left, or right
+                  <span className="font-mono text-white">LS / WASD</span> — 360° Torso Lean
                 </div>
                 <div>
-                  <span className="font-mono text-white">LT / Q</span> — Left
-                  spur sweep into shoulder
+                  <span className="font-mono text-white">RS / J,L</span> — Free Arm Whip
                 </div>
                 <div>
-                  <span className="font-mono text-white">RT / E</span> — Right
-                  spur sweep into shoulder
+                  <span className="font-mono text-white">LT / Q</span> — Left Spur Sweep
+                </div>
+                <div>
+                  <span className="font-mono text-white">RT / E</span> — Right Spur Sweep
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="font-semibold text-amber-400">
-                Knees Up & Squeeze (LB / RB or Space)
+            <div className="space-y-1">
+              <div className="font-semibold text-amber-400 text-xs">
+                Bumpers &amp; Face Buttons
               </div>
               <div className="text-slate-300 space-y-0.5">
                 <div>
-                  <span className="font-mono text-white">LB + RB / Space</span>{' '}
-                  — Bring knees up & squeeze bull flanks
+                  <span className="font-mono text-white">LB / Z</span> &amp;{' '}
+                  <span className="font-mono text-white">RB / X</span> — Knees Up &amp; Squeeze
                 </div>
                 <div>
-                  <span className="font-mono text-white">Z / X</span> — Raise
-                  left or right knee independently
+                  <span className="font-mono text-white">A / Enter</span> — Nod Gate / Clamp (<span className="font-mono text-white">V</span>)
                 </div>
-                <div className="text-slate-400">
-                  Stops forward head-butts & locks seat in fast spins
+                <div>
+                  <span className="font-mono text-white">B / R</span> — Recovery Snap ·{' '}
+                  <span className="font-mono text-white">X / C</span> — Recenter
+                </div>
+                <div>
+                  <span className="font-mono text-white">Y / F</span> — Focus Mode
                 </div>
               </div>
             </div>
 
-            <div className="space-y-1.5 flex flex-col justify-between">
-              <div className="space-y-1">
-                <div className="font-semibold text-amber-400">
-                  Abilities & Quick Triggers
+            <div className="space-y-1">
+              <div className="font-semibold text-amber-400 text-xs">
+                L3 / R3, D-Pad &amp; Menu
+              </div>
+              <div className="text-slate-300 space-y-0.5">
+                <div>
+                  <span className="font-mono text-white">L3 / Shift</span> — Pocket Hip Drop
                 </div>
-                <div className="text-slate-300">
-                  <span className="font-mono text-white">A / V</span> Clamp ·{' '}
-                  <span className="font-mono text-white">X / C</span> Recenter ·{' '}
-                  <span className="font-mono text-white">B / R</span> Recovery ·{' '}
-                  <span className="font-mono text-white">Y / F</span> Focus
+                <div>
+                  <span className="font-mono text-white">R3 / T</span> — Camera ·{' '}
+                  <span className="font-mono text-white">View / Tab</span> — Lab Overlay
+                </div>
+                <div>
+                  <span className="font-mono text-white">D-Up / 1</span> — Pull Rope ·{' '}
+                  <span className="font-mono text-white">D-Dn / 2</span> — 0.5x
+                </div>
+                <div>
+                  <span className="font-mono text-white">D-L/R / [ ]</span> — Bull ·{' '}
+                  <span className="font-mono text-white">Menu / P</span> — Pause
                 </div>
               </div>
+            </div>
 
-              <div className="flex items-center gap-2 pt-1">
+            <div className="flex flex-col justify-between gap-1.5">
+              <div className="text-slate-400">
+                {telemetry.gamepadConnected
+                  ? 'Xbox Controller Active (Rumble Enabled)'
+                  : 'Connect Xbox Pad or use Keyboard'}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={telemetry.pocketDropCooldown > 0}
+                  onClick={onTriggerPocketDrop}
+                  className="px-2.5 py-1 rounded-md bg-amber-600/85 hover:bg-amber-500 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {telemetry.pocketDropCooldown > 0
+                    ? `Pocket (${telemetry.pocketDropCooldown.toFixed(0)}s)`
+                    : 'Pocket (L3)'}
+                </button>
                 <button
                   type="button"
                   disabled={telemetry.recoveryCooldown > 0}
                   onClick={onTriggerRecovery}
-                  className="px-3 py-1.5 rounded-md bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  className="px-2.5 py-1 rounded-md bg-emerald-600/85 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {telemetry.recoveryCooldown > 0
-                    ? `Recovery (${telemetry.recoveryCooldown.toFixed(0)}s)`
-                    : 'Trigger Recovery (R)'}
+                    ? `Rec (${telemetry.recoveryCooldown.toFixed(0)}s)`
+                    : 'Recovery (B)'}
                 </button>
                 <button
                   type="button"
                   disabled={telemetry.focusCooldown > 0}
                   onClick={onTriggerFocus}
-                  className="px-3 py-1.5 rounded-md bg-cyan-600/85 hover:bg-cyan-500 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
+                  className="px-2.5 py-1 rounded-md bg-cyan-600/85 hover:bg-cyan-500 disabled:opacity-40 text-white font-medium whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-not-allowed"
                 >
                   {telemetry.focusCooldown > 0
                     ? `Focus (${telemetry.focusCooldown.toFixed(0)}s)`
-                    : 'Trigger Focus (F)'}
+                    : 'Focus (Y)'}
                 </button>
               </div>
             </div>

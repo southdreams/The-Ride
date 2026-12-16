@@ -58,6 +58,11 @@ export class ScoringSystem {
       return;
     }
 
+    if (timeElapsed <= 0.001) {
+      this.postureState = 'GOOD';
+      return;
+    }
+
     // Classify 4-stage Rider Posture State
     if (stability < 0.25 || grip < 0.25) {
       this.postureState = 'FALLING';

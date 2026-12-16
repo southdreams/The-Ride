@@ -4,6 +4,8 @@ import { MathUtils } from '../core/MathUtils';
 import { BullMoveLibrary } from './BullMoveLibrary';
 import { BullPersonality, MoveName } from './BullProfiles';
 
+export type RidePhase = 'IN_CHUTE' | 'GATE_RELEASE' | 'RIDING';
+
 const _prevPos = new THREE.Vector3();
 const _targetEuler = new THREE.Euler(0, 0, 0, 'YXZ');
 const _targetQuat = new THREE.Quaternion();
@@ -19,12 +21,12 @@ interface ActiveMoveSlot {
 
 /**
  * 6-DOF Bull Kinematics Engine
- * Uses dual-slot cubic crossfading so moves flow seamlessly into one another
- * with continuous momentum, arena drift, spin orbits, and articulated leg/head phases.
- * TODO UE5: Map to ABullPawn / UBullKinematicsComponent
+ * Starts inside the bucking chute ('IN_CHUTE'), explodes through the hinged gate on nod
+ * ('GATE_RELEASE'), and transitions seamlessly into arena bucking ('RIDING') once
+ * the bull's shoulders cross the chute plane.
  */
 export class BullKinematics {
-  readonly position = new THREE.Vector3(0, 1.2, 0);
+  readonly position = new THREE.Vector3(0, 1.2, -7.25);
   readonly orientation = new THREE.Quaternion();
   readonly linearVelocity = new THREE.Vector3();
   readonly linearAcceleration = new THREE.Vector3();
@@ -33,8 +35,13 @@ export class BullKinematics {
 
   private readonly prevLinearVelocity = new THREE.Vector3();
 
-  readonly prevPosition = new THREE.Vector3(0, 1.2, 0);
+  readonly prevPosition = new THREE.Vector3(0, 1.2, -7.25);
   readonly prevOrientation = new THREE.Quaternion();
+
+  ridePhase: RidePhase = 'IN_CHUTE';
+  chuteGateAngle = 0; // 0 = closed, ~2.0 rad = swung open outward into arena
+  private chuteIdleTimer = 0;
+  private gateReleaseTimer = 0;
 
   frontLegPhase = 0;
   hindLegPhase = 0;
@@ -55,7 +62,7 @@ export class BullKinematics {
   };
   private outgoingSlot: ActiveMoveSlot | null = null;
   private blendElapsed = 0;
-  private readonly blendDuration = 0.28;
+  private readonly blendDuration = 0.34;
 
   headingYaw = 0;
   private lastSpinDirection = Math.random() < 0.5 ? -1 : 1;
@@ -65,7 +72,7 @@ export class BullKinematics {
   private smoothRoll = 0;
   private smoothHeave = 0;
   private arenaX = 0;
-  private arenaZ = 0;
+  private arenaZ = -7.25;
 
   frequency = DEFAULT_TUNING.frequency;
   intensity = DEFAULT_TUNING.intensity;
@@ -82,13 +89,24 @@ export class BullKinematics {
     this.moveLibrary.setProfile(personality);
   }
 
+  openChuteGate(): boolean {
+    if (this.ridePhase !== 'IN_CHUTE') return false;
+    this.ridePhase = 'GATE_RELEASE';
+    this.gateReleaseTimer = 0;
+    return true;
+  }
+
   reset(keepTuning = true): void {
+    this.ridePhase = 'IN_CHUTE';
+    this.chuteGateAngle = 0;
+    this.chuteIdleTimer = 0;
+    this.gateReleaseTimer = 0;
     this.arenaX = 0;
-    this.arenaZ = 0;
+    this.arenaZ = -7.25;
     this.smoothPitch = 0;
     this.smoothRoll = 0;
     this.smoothHeave = 0;
-    this.position.set(0, 1.2, 0);
+    this.position.set(0, 1.2, -7.25);
     this.prevPosition.copy(this.position);
     this.orientation.identity();
     this.prevOrientation.identity();
@@ -114,12 +132,9 @@ export class BullKinematics {
     }
 
     this.startMove('BUCK', false);
+    this.withersPosition.copy(this.getRiggingAnchorWorld());
   }
 
-  /**
-   * Starts a discrete move, smoothly crossfading from the outgoing move
-   * so the bull flows directly from one motion into the next.
-   */
   startMove(moveName: MoveName, crossfade = true): void {
     const profile = this.moveLibrary.getProfile(moveName, this.personality);
     let yawDirection = 0;
@@ -140,16 +155,23 @@ export class BullKinematics {
       this.blendElapsed = this.blendDuration;
     }
 
+    const preRoll = crossfade ? profile.duration * 0.14 : 0;
+    const preProgress = preRoll / profile.duration;
+    const initialYawProgress = preProgress * preProgress * (3 - 2 * preProgress);
+    const initialPrevYaw = profile.reversal
+      ? Math.abs(profile.yaw ?? 0) * yawDirection * initialYawProgress
+      : (profile.yaw ?? 0) * initialYawProgress;
+
     this.activeSlot = {
       name: moveName,
-      elapsed: 0,
+      elapsed: preRoll,
       duration: profile.duration,
       yawDirection,
-      prevYaw: 0,
+      prevYaw: initialPrevYaw,
     };
 
     this.currentMove = moveName;
-    this.moveElapsed = 0;
+    this.moveElapsed = preRoll;
     this.moveDuration = profile.duration;
   }
 
@@ -208,6 +230,85 @@ export class BullKinematics {
     const previousPitch = MathUtils.getPitch(this.orientation);
     const previousRoll = MathUtils.getRoll(this.orientation);
 
+    if (this.ridePhase === 'IN_CHUTE') {
+      this.chuteIdleTimer += dt;
+      this.chuteGateAngle = 0;
+
+      // Restless breathing, pawing, & head-toss inside the chute before gate release
+      const breath = Math.sin(this.chuteIdleTimer * 2.4);
+      const stamp = Math.max(0, Math.sin(this.chuteIdleTimer * 4.2) ** 3);
+      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, breath * 0.04, 10, dt);
+      this.smoothRoll = THREE.MathUtils.damp(this.smoothRoll, Math.sin(this.chuteIdleTimer * 1.7) * 0.045, 10, dt);
+      this.smoothHeave = THREE.MathUtils.damp(this.smoothHeave, breath * 0.025, 10, dt);
+
+      this.arenaX = THREE.MathUtils.damp(this.arenaX, 0, 12, dt);
+      this.arenaZ = THREE.MathUtils.damp(this.arenaZ, -7.25 + stamp * 0.06, 12, dt);
+      this.headingYaw = THREE.MathUtils.damp(this.headingYaw, 0, 12, dt);
+
+      _targetEuler.set(this.smoothPitch, this.headingYaw, this.smoothRoll, 'YXZ');
+      _targetQuat.setFromEuler(_targetEuler);
+      this.orientation.copy(_targetQuat);
+      this.position.set(this.arenaX, 1.2 + this.smoothHeave, this.arenaZ);
+
+      this.frontLegPhase = THREE.MathUtils.damp(this.frontLegPhase, stamp * 0.25, 12, dt);
+      this.hindLegPhase = THREE.MathUtils.damp(this.hindLegPhase, 0, 12, dt);
+      this.headWhipPitch = THREE.MathUtils.damp(
+        this.headWhipPitch,
+        Math.sin(this.chuteIdleTimer * 3.1) * 0.14,
+        10,
+        dt,
+      );
+
+      this.linearVelocity.set(0, 0, 0);
+      this.prevLinearVelocity.set(0, 0, 0);
+      this.linearAcceleration.set(0, 0, 0);
+      this.localAcceleration.set(0, 0, 0);
+      this.angularVelocity.set(0, 0, 0);
+      this.withersPosition.copy(this.getRiggingAnchorWorld());
+      return;
+    }
+
+    if (this.ridePhase === 'GATE_RELEASE') {
+      this.gateReleaseTimer += dt;
+      this.chuteGateAngle = THREE.MathUtils.damp(this.chuteGateAngle, 2.05, 12, dt);
+
+      // Explosive lunge out of the bucking chute across the gate plane (z = -6.0)
+      const launchT = MathUtils.clamp(this.gateReleaseTimer / 0.65, 0, 1);
+      const launchWave = Math.sin(Math.PI * launchT);
+      const rearOutPitch = -0.34 * launchWave + 0.18 * Math.max(0, launchT - 0.55);
+      const rollSway = 0.12 * Math.sin(launchT * Math.PI * 2);
+      const lungeHeave = 0.28 * launchWave;
+
+      this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, rearOutPitch, 18, dt);
+      this.smoothRoll = THREE.MathUtils.damp(this.smoothRoll, rollSway, 18, dt);
+      this.smoothHeave = THREE.MathUtils.damp(this.smoothHeave, lungeHeave, 18, dt);
+
+      const exitSpeed = 4.4 * (0.45 + 0.55 * launchWave);
+      this.arenaZ += exitSpeed * dt;
+      this.arenaX = THREE.MathUtils.damp(this.arenaX, 0.12 * Math.sin(launchT * 4), 8, dt);
+
+      _targetEuler.set(this.smoothPitch, this.headingYaw, this.smoothRoll, 'YXZ');
+      _targetQuat.setFromEuler(_targetEuler);
+      this.orientation.copy(_targetQuat);
+      this.position.set(this.arenaX, 1.2 + this.smoothHeave, this.arenaZ);
+
+      this.frontLegPhase = THREE.MathUtils.damp(this.frontLegPhase, launchWave * 0.85, 20, dt);
+      this.hindLegPhase = THREE.MathUtils.damp(this.hindLegPhase, Math.max(0, launchT - 0.35) * 0.9, 20, dt);
+      this.headWhipPitch = THREE.MathUtils.damp(this.headWhipPitch, -0.22 * launchWave, 18, dt);
+
+      // Break the chute plane (shoulder at z = -5.55) -> 8.0s clock starts & AI bucking engages!
+      if (this.arenaZ >= -5.55) {
+        this.ridePhase = 'RIDING';
+        this.startMove('BUCK', true);
+      }
+
+      this.updateKinematicsDerivatives(dt, previousPitch, previousRoll, 0);
+      return;
+    }
+
+    // Standard 'RIDING' phase: keep chute gate swung open
+    this.chuteGateAngle = THREE.MathUtils.damp(this.chuteGateAngle, 2.05, 8, dt);
+
     const timeScale = MathUtils.clamp(this.frequency / 1.8, 0.65, 1.5);
     const scaledDt = dt * timeScale;
     const yawScale = MathUtils.clamp(Math.abs(this.spinRate) / 2.2, 0.45, 1.45);
@@ -245,7 +346,6 @@ export class BullKinematics {
       : incoming.yawDelta;
     this.headingYaw += yawDelta;
 
-    // Subtle continuous physical damping so acceleration transitions feel organic & weighty
     this.smoothPitch = THREE.MathUtils.damp(this.smoothPitch, rawPitch, 20, dt);
     this.smoothRoll = THREE.MathUtils.damp(this.smoothRoll, rawRoll, 20, dt);
     this.smoothHeave = THREE.MathUtils.damp(this.smoothHeave, rawHeave, 22, dt);
@@ -254,7 +354,6 @@ export class BullKinematics {
     _targetQuat.setFromEuler(_targetEuler);
     this.orientation.copy(_targetQuat);
 
-    // Velocity-driven arena drift along bull heading + hop/spin arc
     const sinH = Math.sin(this.headingYaw);
     const cosH = Math.cos(this.headingYaw);
 
@@ -269,19 +368,19 @@ export class BullKinematics {
       lateralSpeed = spinDir * 0.65 * this.intensity;
     }
 
-    // Gentle centering force keeps the bull inside the arena ring
+    // Gentle centering force guides the bull from chute exit toward center arena ring
     const returnX = -this.arenaX * 0.42;
     const returnZ = -this.arenaZ * 0.42;
 
     this.arenaX = MathUtils.clamp(
       this.arenaX + (sinH * surgeSpeed + cosH * lateralSpeed + returnX) * dt,
-      -4.2,
-      4.2,
+      -4.8,
+      4.8,
     );
     this.arenaZ = MathUtils.clamp(
       this.arenaZ + (cosH * surgeSpeed - sinH * lateralSpeed + returnZ) * dt,
-      -4.2,
-      4.2,
+      -5.8,
+      4.8,
     );
 
     const heaveY = Math.max(0.95, 1.2 + this.smoothHeave);
@@ -290,6 +389,18 @@ export class BullKinematics {
     this.frontLegPhase = THREE.MathUtils.damp(this.frontLegPhase, rawFrontLeg, 22, dt);
     this.hindLegPhase = THREE.MathUtils.damp(this.hindLegPhase, rawHindLeg, 22, dt);
     this.headWhipPitch = THREE.MathUtils.damp(this.headWhipPitch, rawHeadWhip, 22, dt);
+
+    this.updateKinematicsDerivatives(dt, previousPitch, previousRoll, yawDelta);
+  }
+
+  private updateKinematicsDerivatives(
+    dt: number,
+    previousPitch: number,
+    previousRoll: number,
+    yawDelta: number,
+  ): void {
+    const sinH = Math.sin(this.headingYaw);
+    const cosH = Math.cos(this.headingYaw);
 
     this.prevLinearVelocity.copy(this.linearVelocity);
     this.linearVelocity.copy(this.position).sub(_prevPos).multiplyScalar(1 / dt);
@@ -300,7 +411,6 @@ export class BullKinematics {
     this.linearAcceleration.y = THREE.MathUtils.damp(this.linearAcceleration.y, rawAccelY, 12, dt);
     this.linearAcceleration.z = THREE.MathUtils.damp(this.linearAcceleration.z, rawAccelZ, 12, dt);
 
-    // Transform world acceleration into bull-heading frame (x: lateral, y: vertical, z: forward)
     this.localAcceleration.set(
       this.linearAcceleration.x * cosH - this.linearAcceleration.z * sinH,
       this.linearAcceleration.y,

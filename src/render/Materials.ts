@@ -21,76 +21,154 @@ export interface ProceduralMaterialLibrary {
   chuteRedMaterial: THREE.MeshStandardMaterial;
   stadiumBleacherMaterial: THREE.MeshStandardMaterial;
   dustMaterial: THREE.MeshStandardMaterial;
+  floodHaloMaterial: THREE.SpriteMaterial;
   contactShadowMaterial: THREE.MeshBasicMaterial;
   setBullHideColor: (hex: string, hornHex: string) => void;
   dispose: () => void;
 }
 
-function createDirtTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createDirtTexture(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
   const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d')!;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const actx = albedoCanvas.getContext('2d')!;
 
-  ctx.fillStyle = '#533826';
-  ctx.fillRect(0, 0, size, size);
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d')!;
 
-  for (let i = 0; i < 7500; i++) {
+  actx.fillStyle = '#4e3322';
+  actx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 9500; i++) {
     const x = Math.random() * size;
     const y = Math.random() * size;
-    const r = 0.7 + Math.random() * 2.4;
-    const shade =
-      Math.random() > 0.5 ? 'rgba(116, 82, 54, 0.30)' : 'rgba(34, 21, 13, 0.28)';
-    ctx.fillStyle = shade;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+    const r = 0.6 + Math.random() * 2.5;
+    const bright = Math.random() > 0.48;
+    actx.fillStyle = bright
+      ? 'rgba(130, 92, 60, 0.34)'
+      : 'rgba(28, 17, 10, 0.34)';
+    actx.beginPath();
+    actx.arc(x, y, r, 0, Math.PI * 2);
+    actx.fill();
+
+    bctx.fillStyle = bright
+      ? 'rgba(235, 235, 235, 0.25)'
+      : 'rgba(30, 30, 30, 0.25)';
+    bctx.beginPath();
+    bctx.arc(x, y, r * 1.15, 0, Math.PI * 2);
+    bctx.fill();
   }
 
-  ctx.strokeStyle = 'rgba(28, 17, 10, 0.18)';
-  ctx.lineWidth = 2;
-  for (let r = 36; r < size * 0.48; r += 20) {
-    ctx.beginPath();
-    ctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
-    ctx.stroke();
+  // Tractor drag furrows across arena loam
+  actx.strokeStyle = 'rgba(26, 15, 9, 0.22)';
+  bctx.strokeStyle = 'rgba(40, 40, 40, 0.32)';
+  actx.lineWidth = 2;
+  bctx.lineWidth = 2.5;
+  for (let r = 28; r < size * 0.5; r += 16) {
+    actx.beginPath();
+    actx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+    actx.stroke();
+    bctx.beginPath();
+    bctx.arc(size / 2, size / 2, r, 0, Math.PI * 2);
+    bctx.stroke();
   }
 
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.repeat.set(3, 3);
-  texture.anisotropy = maxAnisotropy;
-  return texture;
+  const albedo = new THREE.CanvasTexture(albedoCanvas);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.repeat.set(3, 3);
+  albedo.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bumpCanvas);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.repeat.set(3, 3);
+  bump.anisotropy = maxAnisotropy;
+
+  return { albedo, bump };
 }
 
-function createHideTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createHideTexture(maxAnisotropy: number): {
+  albedo: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
   const size = 256;
+  const albedoCanvas = document.createElement('canvas');
+  albedoCanvas.width = size;
+  albedoCanvas.height = size;
+  const actx = albedoCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bctx = bumpCanvas.getContext('2d')!;
+
+  actx.fillStyle = '#ddd3c8';
+  actx.fillRect(0, 0, size, size);
+  bctx.fillStyle = '#808080';
+  bctx.fillRect(0, 0, size, size);
+
+  // Coarse directional bull coat hair & hide mottling
+  for (let i = 0; i < 2400; i++) {
+    const x = Math.random() * size;
+    const y = Math.random() * size;
+    const len = 4 + Math.random() * 12;
+    const h = 1 + Math.random() * 2.2;
+    const dark = Math.random() > 0.42;
+    actx.fillStyle = dark ? 'rgba(0,0,0,0.20)' : 'rgba(255,244,228,0.11)';
+    actx.fillRect(x, y, len, h);
+
+    bctx.fillStyle = dark ? 'rgba(45,45,45,0.22)' : 'rgba(210,210,210,0.18)';
+    bctx.fillRect(x, y, len, h);
+  }
+
+  const albedo = new THREE.CanvasTexture(albedoCanvas);
+  albedo.colorSpace = THREE.SRGBColorSpace;
+  albedo.wrapS = THREE.RepeatWrapping;
+  albedo.wrapT = THREE.RepeatWrapping;
+  albedo.anisotropy = maxAnisotropy;
+
+  const bump = new THREE.CanvasTexture(bumpCanvas);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.anisotropy = maxAnisotropy;
+
+  return { albedo, bump };
+}
+
+function createFloodHaloTexture(): THREE.CanvasTexture {
+  const size = 128;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#ded4ca';
+  const grad = ctx.createRadialGradient(
+    size / 2,
+    size / 2,
+    2,
+    size / 2,
+    size / 2,
+    size * 0.5,
+  );
+  grad.addColorStop(0, 'rgba(255, 246, 224, 0.95)');
+  grad.addColorStop(0.22, 'rgba(255, 226, 175, 0.52)');
+  grad.addColorStop(0.55, 'rgba(180, 210, 255, 0.16)');
+  grad.addColorStop(1, 'rgba(120, 165, 255, 0.0)');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 1100; i++) {
-    const x = Math.random() * size;
-    const y = Math.random() * size;
-    const w = 3 + Math.random() * 14;
-    const h = 2 + Math.random() * 6;
-    ctx.fillStyle =
-      Math.random() > 0.45 ? 'rgba(0,0,0,0.16)' : 'rgba(255,245,230,0.09)';
-    ctx.fillRect(x, y, w, h);
-  }
-
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.anisotropy = maxAnisotropy;
-  return texture;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 function createContactShadowTexture(): THREE.CanvasTexture {
@@ -107,8 +185,8 @@ function createContactShadowTexture(): THREE.CanvasTexture {
     size / 2,
     size * 0.48,
   );
-  grad.addColorStop(0, 'rgba(6, 5, 4, 0.78)');
-  grad.addColorStop(0.55, 'rgba(6, 5, 4, 0.35)');
+  grad.addColorStop(0, 'rgba(6, 5, 4, 0.82)');
+  grad.addColorStop(0.55, 'rgba(6, 5, 4, 0.36)');
   grad.addColorStop(1, 'rgba(6, 5, 4, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
@@ -123,24 +201,29 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
   const dirtTex = createDirtTexture(maxAniso);
   const hideTex = createHideTexture(maxAniso);
   const shadowTex = createContactShadowTexture();
+  const floodHaloTex = createFloodHaloTexture();
 
   const dirtMaterial = new THREE.MeshStandardMaterial({
-    map: dirtTex,
-    roughness: 0.92,
+    map: dirtTex.albedo,
+    bumpMap: dirtTex.bump,
+    bumpScale: 0.045,
+    roughness: 0.9,
     metalness: 0.02,
   });
 
   const outerGroundMaterial = new THREE.MeshStandardMaterial({
-    color: 0x1b1410,
+    color: 0x17120e,
     roughness: 0.98,
     metalness: 0.0,
   });
 
   const bullHideMaterial = new THREE.MeshStandardMaterial({
     color: 0x241c17,
-    map: hideTex,
-    roughness: 0.74,
-    metalness: 0.04,
+    map: hideTex.albedo,
+    bumpMap: hideTex.bump,
+    bumpScale: 0.022,
+    roughness: 0.68,
+    metalness: 0.05,
   });
 
   const hornMaterial = new THREE.MeshStandardMaterial({
@@ -151,8 +234,8 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
 
   const hoofMaterial = new THREE.MeshStandardMaterial({
     color: 0x12100e,
-    roughness: 0.36,
-    metalness: 0.1,
+    roughness: 0.34,
+    metalness: 0.12,
   });
 
   const brassMaterial = new THREE.MeshPhysicalMaterial({
@@ -164,13 +247,17 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
 
   const leatherMaterial = new THREE.MeshStandardMaterial({
     color: 0x612618,
-    roughness: 0.5,
-    metalness: 0.05,
+    bumpMap: hideTex.bump,
+    bumpScale: 0.012,
+    roughness: 0.46,
+    metalness: 0.06,
   });
 
   const ropeMaterial = new THREE.MeshStandardMaterial({
     color: 0xd9cab0,
-    roughness: 0.86,
+    bumpMap: hideTex.bump,
+    bumpScale: 0.015,
+    roughness: 0.85,
     metalness: 0.0,
   });
 
@@ -182,14 +269,16 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
 
   const chapsMaterial = new THREE.MeshStandardMaterial({
     color: 0x452819,
-    roughness: 0.54,
-    metalness: 0.05,
+    bumpMap: hideTex.bump,
+    bumpScale: 0.014,
+    roughness: 0.5,
+    metalness: 0.06,
   });
 
   const vestMaterial = new THREE.MeshStandardMaterial({
     color: 0x161920,
-    roughness: 0.42,
-    metalness: 0.16,
+    roughness: 0.4,
+    metalness: 0.18,
   });
 
   const shirtMaterial = new THREE.MeshStandardMaterial({
@@ -200,16 +289,16 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
 
   const skinMaterial = new THREE.MeshStandardMaterial({
     color: 0xd49c79,
-    roughness: 0.65,
+    roughness: 0.62,
     metalness: 0.02,
   });
 
   const helmetMaterial = new THREE.MeshPhysicalMaterial({
     color: 0x15181e,
-    roughness: 0.24,
-    metalness: 0.15,
-    clearcoat: 0.85,
-    clearcoatRoughness: 0.14,
+    roughness: 0.22,
+    metalness: 0.16,
+    clearcoat: 0.88,
+    clearcoatRoughness: 0.12,
   });
 
   const faceMaskMaterial = new THREE.MeshStandardMaterial({
@@ -231,9 +320,9 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
   });
 
   const chuteRedMaterial = new THREE.MeshStandardMaterial({
-    color: 0x9c2820,
-    roughness: 0.42,
-    metalness: 0.55,
+    color: 0xa22920,
+    roughness: 0.38,
+    metalness: 0.58,
   });
 
   const stadiumBleacherMaterial = new THREE.MeshStandardMaterial({
@@ -247,15 +336,23 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
     roughness: 0.96,
     metalness: 0.0,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.54,
     depthWrite: false,
+  });
+
+  const floodHaloMaterial = new THREE.SpriteMaterial({
+    map: floodHaloTex,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    opacity: 0.88,
   });
 
   const contactShadowMaterial = new THREE.MeshBasicMaterial({
     map: shadowTex,
     transparent: true,
     depthWrite: false,
-    opacity: 0.7,
+    opacity: 0.75,
   });
 
   const allMaterials: THREE.Material[] = [
@@ -279,10 +376,18 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
     chuteRedMaterial,
     stadiumBleacherMaterial,
     dustMaterial,
+    floodHaloMaterial,
     contactShadowMaterial,
   ];
 
-  const allTextures: THREE.Texture[] = [dirtTex, hideTex, shadowTex];
+  const allTextures: THREE.Texture[] = [
+    dirtTex.albedo,
+    dirtTex.bump,
+    hideTex.albedo,
+    hideTex.bump,
+    shadowTex,
+    floodHaloTex,
+  ];
 
   return {
     dirtMaterial,
@@ -305,6 +410,7 @@ export function createMaterialLibrary(renderer: THREE.WebGLRenderer): Procedural
     chuteRedMaterial,
     stadiumBleacherMaterial,
     dustMaterial,
+    floodHaloMaterial,
     contactShadowMaterial,
     setBullHideColor(hex: string, hornHex: string) {
       bullHideMaterial.color.set(hex);

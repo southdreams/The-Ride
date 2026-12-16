@@ -70,6 +70,11 @@ export class BullBehaviorAI {
   }
 
   update(dt: number, analysis: RiderPressureAnalysis, rider: RiderBiomechanics): void {
+    if (this.bull.ridePhase !== 'RIDING') {
+      this.state = 'CALM';
+      return;
+    }
+
     const pressure = MathUtils.clamp(analysis.throwOpportunity, 0, 1);
 
     if (pressure >= 0.72 || rider.stability <= 0.15) {
@@ -139,7 +144,7 @@ export class BullBehaviorAI {
    */
   private scheduleNextMove(): void {
     const speedScale = MathUtils.clamp(this.bull.frequency / 1.8, 0.65, 1.5);
-    const overlapRatio = 0.76 + Math.random() * 0.08;
+    const overlapRatio = 0.68 + Math.random() * 0.08;
     this.moveTimeRemaining = (this.bull.moveDuration / speedScale) * overlapRatio;
   }
 

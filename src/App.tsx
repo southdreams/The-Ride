@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Award, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Award, DoorOpen, Gamepad2, ShieldAlert } from 'lucide-react';
 import { BiomechanicalCallouts } from './components/BiomechanicalCallouts';
 import { ControlDock } from './components/ControlDock';
 import { OutcomeModal } from './components/OutcomeModal';
@@ -10,6 +10,7 @@ import { BULL_PROFILES, BullPersonality } from './physics/BullProfiles';
 import { CameraPreset } from './render/SceneManager';
 
 const INITIAL_TELEMETRY: TelemetrySnapshot = {
+  ridePhase: 'IN_CHUTE',
   tension: 0,
   bullPitchDeg: 0,
   bullRollDeg: 0,
@@ -42,10 +43,13 @@ const INITIAL_TELEMETRY: TelemetrySnapshot = {
   leftKneePct: 0,
   rightKneePct: 0,
   kneeSqueezePct: 0,
+  ropeWrapPullPct: 0,
   clampingLegs: false,
   recoveryCooldown: 0,
   focusMode: false,
   focusCooldown: 0,
+  pocketDropCooldown: 0,
+  lastControllerAction: '',
   stabilityPct: 100,
   gripPct: 100,
   fatiguePct: 0,
@@ -87,6 +91,18 @@ export default function App() {
       container,
       (snapshot) => setTelemetry(snapshot),
       (lost) => setContextLost(lost),
+      (sync) => {
+        if (sync.profileId) setProfileId(sync.profileId);
+        if (sync.cameraPreset) setCameraPreset(sync.cameraPreset);
+        if (sync.toggleLabOverlay) {
+          setCalloutsVisible((prev) => !prev);
+          setDebugVectorsVisible((prev) => {
+            const next = !prev;
+            engineRef.current?.setDebugVectorsVisible(next);
+            return next;
+          });
+        }
+      },
     );
     engineRef.current = engine;
     engine.start();
@@ -94,6 +110,9 @@ export default function App() {
     const onKeyShortcut = (e: KeyboardEvent) => {
       if (e.code === 'KeyH') {
         setDockCollapsed((prev) => !prev);
+      }
+      if (e.code === 'Tab') {
+        e.preventDefault();
       }
     };
     window.addEventListener('keydown', onKeyShortcut);
@@ -145,7 +164,10 @@ export default function App() {
     engineRef.current?.reset(true);
   };
 
-  // Balance vector coordinates inside the 360° reticle SVG (center = 28,28, radius = 18)
+  const handleNodForGate = () => {
+    engineRef.current?.nodForGate();
+  };
+
   const vecX = 28 + telemetry.desiredLeanX * 16;
   const vecY = 28 - telemetry.desiredLeanY * 16;
 
@@ -169,7 +191,10 @@ export default function App() {
       )}
 
       {/* 3D-Projected Biomechanical Callout Tags */}
-      <BiomechanicalCallouts telemetry={telemetry} visible={calloutsVisible} />
+      <BiomechanicalCallouts
+        telemetry={telemetry}
+        visible={calloutsVisible && telemetry.ridePhase !== 'IN_CHUTE'}
+      />
 
       {/* Top-Left Western Broadcast Title + Live 360° Balance Vector Dial */}
       <header className="fixed top-4 left-4 z-20 pointer-events-none flex flex-col gap-2">
@@ -199,10 +224,16 @@ export default function App() {
                 {BULL_PROFILES[profileId].name}
               </span>
               <span aria-hidden="true">·</span>
-              <span className="text-amber-400 font-semibold">{telemetry.aiState}</span>
+              <span className="text-amber-400 font-semibold">
+                {telemetry.ridePhase === 'IN_CHUTE'
+                  ? 'IN CHUTE'
+                  : telemetry.ridePhase === 'GATE_RELEASE'
+                    ? 'GATE OUT!'
+                    : telemetry.aiState}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono tabular-nums text-slate-300">
-                {telemetry.currentMove}
+                {telemetry.ridePhase === 'IN_CHUTE' ? 'READY' : telemetry.currentMove}
               </span>
             </div>
           </div>
@@ -254,6 +285,16 @@ export default function App() {
           </div>
         </div>
 
+        {/* Gamepad Connected / Last Action Feedback Badge */}
+        {(telemetry.gamepadConnected || telemetry.lastControllerAction) && (
+          <div className="bg-[#0E131B]/90 border border-white/12 rounded-lg px-3 py-1 text-[11px] text-slate-200 inline-flex items-center gap-2 w-fit">
+            <Gamepad2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="font-medium">
+              {telemetry.lastControllerAction || 'Xbox Controller Connected'}
+            </span>
+          </div>
+        )}
+
         {/* 8-Second Qualified Ride Badge */}
         {telemetry.qualifiedReached && !telemetry.isDisqualified && !telemetry.isBuckedOff && (
           <div className="bg-emerald-950/92 border border-emerald-500/45 rounded-lg px-3 py-1.5 text-xs text-emerald-200 inline-flex items-center gap-2 w-fit shadow-lg">
@@ -268,9 +309,33 @@ export default function App() {
       {/* Top-Right Scoreboard & 4-Stage Posture Indicator */}
       <ScoreboardPanel telemetry={telemetry} />
 
-      {/* Top-Center Danger Zone / Head-Butt Alert Stack */}
+      {/* Top-Center Chute Gate Launch Prompt / Danger Zone / Head-Butt Alert Stack */}
       <div className="fixed top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center gap-2">
-        {telemetry.dangerActive && (
+        {telemetry.ridePhase === 'IN_CHUTE' && (
+          <div className="bg-[#121722]/95 border border-amber-400/60 rounded-xl px-5 py-3 shadow-2xl flex items-center gap-4 pointer-events-auto">
+            <div>
+              <div
+                className="text-lg font-bold tracking-wider text-amber-200 leading-tight"
+                style={{ fontFamily: 'var(--font-display)' }}
+              >
+                SETTLED IN THE CHUTE
+              </div>
+              <div className="text-xs text-slate-300 mt-0.5">
+                Set your pocket lean (LS / WASD), tighten grip (D-Up / 1), and nod to crack the gate
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleNodForGate}
+              className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors shadow-lg"
+            >
+              <DoorOpen className="w-4 h-4" />
+              Nod for Gate (A / Enter)
+            </button>
+          </div>
+        )}
+
+        {telemetry.dangerActive && telemetry.ridePhase !== 'IN_CHUTE' && (
           <div className="bg-red-900/95 border border-red-400/70 rounded-xl px-5 py-2.5 shadow-2xl flex items-center gap-3">
             <AlertTriangle className="w-5 h-5 text-amber-300 shrink-0" />
             <div>
@@ -326,6 +391,7 @@ export default function App() {
         onChangeTimeScale={handleChangeTimeScale}
         onTriggerRecovery={() => engineRef.current?.controls.triggerRecovery()}
         onTriggerFocus={() => engineRef.current?.controls.triggerFocus()}
+        onTriggerPocketDrop={() => engineRef.current?.controls.triggerPocketDrop()}
         onReset={handleReset}
       />
 

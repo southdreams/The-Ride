@@ -55,6 +55,9 @@ export class BullMoveLibrary {
     if (motionPersonality === 'DustDevil' && profile.shape === 'spin' && result.yaw !== undefined) {
       result.yaw *= 1.12;
     }
+    if (motionPersonality === 'LittleYellowJacket' && profile.shape === 'spin' && result.yaw !== undefined) {
+      result.yaw *= 1.1;
+    }
     if (motionPersonality === 'Hangman' && moveName === 'HIGH_JUMP') {
       result.heave *= 1.25;
     }
@@ -73,8 +76,8 @@ export class BullMoveLibrary {
 
   /**
    * Samples an asymmetric, physically grounded bucking wave:
-   * real bulls load (squat), explode upward/forward, snap hindquarters sharply at apex,
-   * and compress on landing.
+   * real bulls stay loaded in motion across move boundaries (no flat idle gaps),
+   * explode upward/forward, snap hindquarters sharply at apex, and compress into the next surge.
    */
   sample(
     moveName: MoveName,
@@ -84,11 +87,12 @@ export class BullMoveLibrary {
     const profile = this.getProfile(moveName, personality);
     const t = MathUtils.clamp(progress, 0, 1);
 
-    // Asymmetric envelope: crisp launch (pow 0.75) + heavier landing settle
-    const env = Math.sin(Math.PI * t) ** 1.65;
-    // Compression dip at start (0..0.14) and landing (0.84..1.0)
-    const preLoad = -0.09 * Math.sin(Math.PI * MathUtils.clamp(t / 0.18, 0, 1));
-    const landingDip = -0.11 * Math.sin(Math.PI * MathUtils.clamp((t - 0.8) / 0.2, 0, 1));
+    // Broad, fluid carry-through envelope (minimum 0.28 carry at boundaries so transitions never stall)
+    const bell = Math.sin(Math.PI * t) ** 1.08;
+    const env = 0.28 + 0.72 * bell;
+    // Compression dip at start (0..0.16) and landing (0.82..1.0)
+    const preLoad = -0.07 * Math.sin(Math.PI * MathUtils.clamp(t / 0.16, 0, 1));
+    const landingDip = -0.09 * Math.sin(Math.PI * MathUtils.clamp((t - 0.8) / 0.2, 0, 1));
 
     const cyclePhase = 2 * Math.PI * profile.cycles * t;
     // Sharpened buck wave using second harmonic for snappy apex whip
@@ -97,8 +101,8 @@ export class BullMoveLibrary {
 
     let pitch = profile.pitch * wave * env;
     let roll = profile.roll * env * direction * Math.sin(cyclePhase * 0.5 + 0.4);
-    let heave = profile.heave * env + preLoad + landingDip;
-    const surge = profile.surge * Math.sin(Math.PI * t);
+    let heave = profile.heave * bell + preLoad + landingDip;
+    const surge = profile.surge * (0.25 + 0.75 * Math.sin(Math.PI * t));
 
     let frontLegPhase = 0;
     let hindLegPhase = 0;

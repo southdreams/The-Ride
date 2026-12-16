@@ -13,7 +13,11 @@ export type MoveName =
   | 'SPIN_RIGHT'
   | 'SPIN_REVERSAL';
 
-export type BullPersonality = 'DustDevil' | 'Hangman' | 'Widowmaker';
+export type BullPersonality =
+  | 'DustDevil'
+  | 'LittleYellowJacket'
+  | 'Hangman'
+  | 'Widowmaker';
 
 export interface MoveDefinition {
   duration: number;
@@ -73,6 +77,29 @@ export const BULL_PROFILES: Record<BullPersonality, BullProfileData> = {
       SPIN_RIGHT: { ...BASE_MOVES.SPIN_RIGHT, duration: 1.25, yaw: -2.55 },
       SIDE_HOP_LEFT: { ...BASE_MOVES.SIDE_HOP_LEFT, roll: 0.54, surge: -0.24 },
       SIDE_HOP_RIGHT: { ...BASE_MOVES.SIDE_HOP_RIGHT, roll: 0.54, surge: 0.24 },
+    },
+  },
+  LittleYellowJacket: {
+    id: 'LittleYellowJacket',
+    name: 'Little Yellow Jacket',
+    tagline: '3x World Champ: relentless spin-kick combos & steep front drops',
+    personality: 'LittleYellowJacket',
+    hideColor: '#7a4b26',
+    hornColor: '#ede4d3',
+    personalityWeights: {
+      SPIN_LEFT: 1.95,
+      SPIN_RIGHT: 1.95,
+      SPIN_REVERSAL: 1.9,
+      HARD_KICK: 1.75,
+      LEFT_DROP: 1.4,
+      RIGHT_DROP: 1.4,
+    },
+    moves: {
+      ...BASE_MOVES,
+      HARD_KICK: { ...BASE_MOVES.HARD_KICK, duration: 0.94, pitch: 1.02, heave: 0.34 },
+      SPIN_LEFT: { ...BASE_MOVES.SPIN_LEFT, duration: 1.24, pitch: 0.42, roll: 0.38, yaw: 2.65 },
+      SPIN_RIGHT: { ...BASE_MOVES.SPIN_RIGHT, duration: 1.24, pitch: 0.42, roll: 0.38, yaw: -2.65 },
+      SPIN_REVERSAL: { ...BASE_MOVES.SPIN_REVERSAL, duration: 1.16, pitch: 0.48, roll: 0.42, yaw: 2.9 },
     },
   },
   Hangman: {

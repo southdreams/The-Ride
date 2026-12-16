@@ -57,10 +57,10 @@ export class RiderBiomechanics {
 
   reset(): void {
     this.state.reset();
-    this.seatPosition.set(0, 1.8, 0);
+    this.seatPosition.set(0, 1.8, -7.22);
     this.prevSeatPosition.copy(this.seatPosition);
-    this.centerOfMass.set(0, 2.3, 0);
-    this.headWorldPos.set(0, 2.75, 0);
+    this.centerOfMass.set(0, 2.3, -7.22);
+    this.headWorldPos.set(0, 2.75, -7.14);
     this.orientation.identity();
     this.prevOrientation.identity();
     this.angularVelocity.set(0, 0, 0);
@@ -73,8 +73,8 @@ export class RiderBiomechanics {
     this.headClearance = 0.9;
     this.headButtWarning = false;
     this.headButtImpactTimer = 0;
-    this.ropeGlovePos.set(0, 1.7, 0.35);
-    this.freeHandPos.set(-0.45, 2.3, 0);
+    this.ropeGlovePos.set(0, 1.7, -6.9);
+    this.freeHandPos.set(0.45, 2.3, -7.22);
     this.isDisqualified = false;
     this.isBuckedOff = false;
     this.dqReason = '';
@@ -95,7 +95,9 @@ export class RiderBiomechanics {
 
     this.prevSeatPosition.copy(this.seatPosition);
     this.prevOrientation.copy(this.orientation);
-    this.timeElapsed += dt;
+    if (bull.ridePhase === 'RIDING') {
+      this.timeElapsed += dt;
+    }
     this.headButtImpactTimer = Math.max(0, this.headButtImpactTimer - dt);
 
     // 1. Current orientation analysis
@@ -166,8 +168,9 @@ export class RiderBiomechanics {
     const lateralRollAccel = Math.abs(bull.angularVelocity.z) * 0.45;
     this.lateralGForce = (centripetalAccel + lateralRollAccel) / Math.abs(config.gravity);
 
-    // 7. Active Muscular Restorative Torque (Left Stick / WASD)
-    const targetRelPitch = this.desiredLean.y * 0.68;
+    // 7. Active Muscular Restorative Torque (Left Stick / WASD + L3 Pocket Drop)
+    const pocketBias = controlSystem.pocketDropTimer > 0 ? 0.28 : 0;
+    const targetRelPitch = this.desiredLean.y * 0.68 + pocketBias;
     const targetRelRoll = this.desiredLean.x * 0.58;
 
     const pitchError = targetRelPitch - relPitch;
@@ -180,7 +183,7 @@ export class RiderBiomechanics {
     let restorativeTorqueZ = rollError * currentMusclePower - this.angularVelocity.z * 28.0;
 
     // 8. Danger Zone Whip Multiplier (leaning back during bull dive)
-    if (dangerZone.isActive) {
+    if (dangerZone.isActive && bull.ridePhase !== 'IN_CHUTE') {
       const whipImpulse = dangerZone.severity * config.whipForceMultiplier;
       restorativeTorqueX -= whipImpulse * 280.0;
       this.stability -= dangerZone.severity * dt * 0.8;
@@ -225,9 +228,12 @@ export class RiderBiomechanics {
     this.headClearance = Math.min(distToHump, distToSkull);
 
     this.headButtWarning =
-      this.headClearance < 0.54 && controlSystem.kneeSqueeze < 0.4;
+      bull.ridePhase !== 'IN_CHUTE' &&
+      this.headClearance < 0.54 &&
+      controlSystem.kneeSqueeze < 0.4;
 
     if (
+      bull.ridePhase !== 'IN_CHUTE' &&
       this.headClearance < 0.36 &&
       controlSystem.kneeSqueeze < 0.45 &&
       this.headButtImpactTimer === 0
@@ -238,7 +244,7 @@ export class RiderBiomechanics {
       this.stability = MathUtils.clamp(this.stability - 0.26, 0, 1.0);
     }
 
-    // 12. Solve Rope Tension Constraint
+    // 12. Solve Rope Tension Constraint (D-Pad Up tightens wrap & reduces slip)
     this.ropeGlovePos.copy(_bullAnchor).add(_seatOffset.set(0, 0.05, 0));
     const tensionForce = ropeConstraint.solve(
       this.ropeGlovePos,
@@ -248,11 +254,13 @@ export class RiderBiomechanics {
       legResult.spurTension,
     );
 
+    const wrapGuard = 1 - controlSystem.ropeWrapPull * 0.45;
     if (tensionForce > config.maxRopeTension) {
       const slip = (tensionForce - config.maxRopeTension) / config.maxRopeTension;
-      this.grip = MathUtils.clamp(this.grip - slip * dt * 2.0, 0, 1.0);
+      this.grip = MathUtils.clamp(this.grip - slip * dt * 2.0 * wrapGuard, 0, 1.0);
     } else {
-      this.grip = MathUtils.clamp(this.grip + dt * 0.055, 0, 1.0);
+      const recoveryBoost = 0.055 + controlSystem.ropeWrapPull * 0.14;
+      this.grip = MathUtils.clamp(this.grip + dt * recoveryBoost, 0, 1.0);
     }
 
     // 13. Update 360° Stability Index
@@ -265,24 +273,28 @@ export class RiderBiomechanics {
     if (controlSystem.counterBalanceDirection !== 0) {
       const correctDirection = -Math.sign(relRoll);
       counterBalanceEffect =
-        correctDirection === controlSystem.counterBalanceDirection ? 0.045 : -0.07;
+        correctDirection === Math.sign(controlSystem.counterBalanceDirection) ? 0.055 : -0.07;
     }
+
+    const pocketBonus = controlSystem.pocketDropTimer > 0 ? 0.09 : 0;
 
     this.stability = MathUtils.clamp(
       1.0 -
         (totalDisplacement / 1.1) * (1.2 - this.grip * 0.4) +
         legResult.stabilityBonus +
         counterBalanceEffect +
+        pocketBonus +
         controlSystem.recoveryAssist -
         (this.headButtImpactTimer > 0.35 ? 0.12 : 0),
-      0,
+      bull.ridePhase === 'IN_CHUTE' ? 0.85 : 0,
       1.0,
     );
 
-    // 14. Free Hand World Position (natural athletic counterbalance on left +X arm)
+    // 14. Free Hand World Position (Right Stick X/Y + natural athletic counterbalance on left +X arm)
     const armSide = autoCounterDir || 1;
+    const armHeight = 0.72 + controlSystem.freeArmElevation * 0.26;
     _freeArmOffset
-      .set(armSide * 0.46, 0.72, -0.08)
+      .set(armSide * 0.46, armHeight, -0.08)
       .applyQuaternion(this.orientation);
     this.freeHandPos.copy(this.seatPosition).add(_freeArmOffset);
 
@@ -301,8 +313,11 @@ export class RiderBiomechanics {
     this.state.inDangerZone = dangerZone.isActive;
     this.state.dangerSeverity = dangerZone.severity;
 
-    // 16. Failure Conditions
-    if (this.stability <= 0.02 || this.grip <= 0.05) {
+    // 16. Failure Conditions (active once bull breaks out of the chute)
+    if (
+      bull.ridePhase !== 'IN_CHUTE' &&
+      (this.stability <= 0.02 || this.grip <= 0.05)
+    ) {
       this.isBuckedOff = true;
       if (this.headButtImpactTimer > 0.25) {
         this.dqReason = 'BUCKED OFF (HEAD-BUTT IMPACT — RAISE KNEES WITH LB/RB)';

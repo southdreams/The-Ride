@@ -8,7 +8,7 @@ import { RiderBiomechanics } from './RiderBiomechanics';
  */
 export class RulesArbiter {
   static check(bull: BullKinematics, rider: RiderBiomechanics, config: SimulationConfig): void {
-    if (rider.isDisqualified || rider.isBuckedOff) return;
+    if (bull.ridePhase === 'IN_CHUTE' || rider.isDisqualified || rider.isBuckedOff) return;
 
     const distToBull = rider.freeHandPos.distanceTo(bull.position);
     if (distToBull < config.bullCollisionRadius + config.freeHandProximityThreshold) {

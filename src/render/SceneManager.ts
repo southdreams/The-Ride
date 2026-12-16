@@ -63,6 +63,8 @@ export interface ActorVisualState {
   rightSpur: number;
   leftKneeLift: number;
   rightKneeLift: number;
+  chuteGateAngle: number;
+  inChute: boolean;
 }
 
 const _projVec = new THREE.Vector3();
@@ -282,7 +284,8 @@ export class SceneManager {
       rightKneeLift,
     } = state;
 
-    // 1. Sync Bull Body & Contact Shadow
+    // 1. Sync Bull Body, Hinged Chute Gate & Contact Shadow
+    this.arenaRig.chuteGatePivot.rotation.y = state.chuteGateAngle;
     this.bullRig.group.position.copy(bullPos);
     this.bullRig.group.quaternion.copy(bullQuat);
 
@@ -292,21 +295,21 @@ export class SceneManager {
     this.bullRig.tailPivot.rotation.x = THREE.MathUtils.clamp(0.25 + hindLegPhase * 0.45, -0.3, 1.1);
     this.bullRig.tailPivot.rotation.z = THREE.MathUtils.clamp(-bullYawRate * 0.14 - bullRoll * 0.6, -0.65, 0.65);
 
-    // Articulate front legs (tuck forward/up when frontLegPhase > 0, brace/plant when < 0)
-    const frontHipX = frontLegPhase > 0 ? -frontLegPhase * 0.75 : -frontLegPhase * 0.35;
-    const frontKneeX = frontLegPhase > 0 ? frontLegPhase * 1.15 : 0.12;
-    this.bullRig.frontLeftLeg.hipPivot.rotation.x = frontHipX;
-    this.bullRig.frontLeftLeg.kneePivot.rotation.x = frontKneeX;
-    this.bullRig.frontRightLeg.hipPivot.rotation.x = frontHipX * 0.92;
-    this.bullRig.frontRightLeg.kneePivot.rotation.x = frontKneeX * 0.95;
+    // Articulate front & hind legs with slight spin inside/outside asymmetry
+    const turnBias = THREE.MathUtils.clamp(bullYawRate * 0.14, -0.35, 0.35);
+    const frontPhaseL = frontLegPhase - turnBias;
+    const frontPhaseR = frontLegPhase + turnBias;
+    this.bullRig.frontLeftLeg.hipPivot.rotation.x = frontPhaseL > 0 ? -frontPhaseL * 0.78 : -frontPhaseL * 0.35;
+    this.bullRig.frontLeftLeg.kneePivot.rotation.x = frontPhaseL > 0 ? frontPhaseL * 1.15 : 0.14;
+    this.bullRig.frontRightLeg.hipPivot.rotation.x = frontPhaseR > 0 ? -frontPhaseR * 0.78 : -frontPhaseR * 0.35;
+    this.bullRig.frontRightLeg.kneePivot.rotation.x = frontPhaseR > 0 ? frontPhaseR * 1.15 : 0.14;
 
-    // Articulate hind legs (explosive kick back/up when hindLegPhase > 0)
-    const hindHipX = hindLegPhase > 0 ? hindLegPhase * 0.95 : hindLegPhase * 0.3;
-    const hindKneeX = hindLegPhase > 0 ? -hindLegPhase * 0.85 : -0.15;
-    this.bullRig.hindLeftLeg.hipPivot.rotation.x = hindHipX;
-    this.bullRig.hindLeftLeg.kneePivot.rotation.x = hindKneeX;
-    this.bullRig.hindRightLeg.hipPivot.rotation.x = hindHipX * 0.95;
-    this.bullRig.hindRightLeg.kneePivot.rotation.x = hindKneeX * 0.92;
+    const hindPhaseL = hindLegPhase + turnBias * 0.7;
+    const hindPhaseR = hindLegPhase - turnBias * 0.7;
+    this.bullRig.hindLeftLeg.hipPivot.rotation.x = hindPhaseL > 0 ? hindPhaseL * 0.96 : hindPhaseL * 0.3;
+    this.bullRig.hindLeftLeg.kneePivot.rotation.x = hindPhaseL > 0 ? -hindPhaseL * 0.85 : -0.15;
+    this.bullRig.hindRightLeg.hipPivot.rotation.x = hindPhaseR > 0 ? hindPhaseR * 0.96 : hindPhaseR * 0.3;
+    this.bullRig.hindRightLeg.kneePivot.rotation.x = hindPhaseR > 0 ? -hindPhaseR * 0.85 : -0.15;
 
     this.bullRig.contactShadow.position.set(bullPos.x, 0.025, bullPos.z);
     const heightFactor = Math.max(0.55, 1.0 - (bullPos.y - 1.2) * 0.35);
@@ -359,20 +362,24 @@ export class SceneManager {
     this.riderRig.rightLeg.hipPivot.rotation.z = (clampInward + rightKneeLift * 0.28) - rightSpur * 0.18;
     this.riderRig.rightLeg.kneePivot.rotation.x = rightKneeLift * 0.85 + rightSpur * 0.42;
 
-    // 6. Smooth Camera Tracking
-    _lookTarget.copy(bullPos).add(_armDir.set(0, 0.55, 0));
+    // 6. Smooth Camera Tracking (dramatic 3/4 chute framing while inside chute)
+    _lookTarget.copy(bullPos).add(_armDir.set(0, 0.55, state.inChute ? 0.65 : 0));
     this.controls.target.x = THREE.MathUtils.damp(this.controls.target.x, _lookTarget.x, 6, dt);
     this.controls.target.y = THREE.MathUtils.damp(this.controls.target.y, _lookTarget.y, 6, dt);
     this.controls.target.z = THREE.MathUtils.damp(this.controls.target.z, _lookTarget.z, 6, dt);
 
-    if (this.transitionToPreset && !this.userOrbiting) {
+    if ((this.transitionToPreset || state.inChute) && !this.userOrbiting) {
       const offset = PRESET_OFFSETS[this.cameraPreset];
-      _desiredCamPos.copy(_lookTarget).add(offset);
+      if (state.inChute && this.cameraPreset === 'broadcast') {
+        _desiredCamPos.copy(_lookTarget).add(_armDir.set(3.4, 2.35, 4.4));
+      } else {
+        _desiredCamPos.copy(_lookTarget).add(offset);
+      }
       this.camera.position.x = THREE.MathUtils.damp(this.camera.position.x, _desiredCamPos.x, 5.5, dt);
       this.camera.position.y = THREE.MathUtils.damp(this.camera.position.y, _desiredCamPos.y, 5.5, dt);
       this.camera.position.z = THREE.MathUtils.damp(this.camera.position.z, _desiredCamPos.z, 5.5, dt);
 
-      if (this.camera.position.distanceTo(_desiredCamPos) < 0.03) {
+      if (!state.inChute && this.camera.position.distanceTo(_desiredCamPos) < 0.03) {
         this.transitionToPreset = false;
       }
     }

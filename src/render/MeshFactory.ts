@@ -36,6 +36,7 @@ export interface RiderRig {
 
 export interface ArenaRig {
   group: THREE.Group;
+  chuteGatePivot: THREE.Group;
   dispose: () => void;
 }
 
@@ -70,7 +71,7 @@ export function createBullRig(mats: ProceduralMaterialLibrary): BullRig {
   barrel.receiveShadow = true;
   group.add(barrel);
 
-  // 2. Brahman shoulder hump over withers
+  // 2. Brahman shoulder hump, sculpted shoulder blades, hindquarters & dewlap fold
   const humpGeo = track(new THREE.SphereGeometry(0.42, 18, 14));
   const hump = new THREE.Mesh(humpGeo, mats.bullHideMaterial);
   hump.scale.set(0.85, 1.05, 1.25);
@@ -78,7 +79,29 @@ export function createBullRig(mats: ProceduralMaterialLibrary): BullRig {
   hump.castShadow = true;
   group.add(hump);
 
-  // 3. Articulated Neck + Head + Curved Horns + Brass Nose Ring
+  const shoulderGeo = track(new THREE.SphereGeometry(0.32, 14, 12));
+  for (const sx of [-0.28, 0.28]) {
+    const sh = new THREE.Mesh(shoulderGeo, mats.bullHideMaterial);
+    sh.scale.set(0.75, 1.12, 1.05);
+    sh.position.set(sx, 0.14, 0.56);
+    sh.castShadow = true;
+    group.add(sh);
+
+    const hip = new THREE.Mesh(shoulderGeo, mats.bullHideMaterial);
+    hip.scale.set(0.72, 1.04, 1.15);
+    hip.position.set(sx * 0.94, 0.12, -0.66);
+    hip.castShadow = true;
+    group.add(hip);
+  }
+
+  const dewlapGeo = track(new THREE.ConeGeometry(0.22, 0.62, 10));
+  const dewlap = new THREE.Mesh(dewlapGeo, mats.bullHideMaterial);
+  dewlap.scale.set(0.55, 1.0, 1.35);
+  dewlap.rotation.x = Math.PI * 0.88;
+  dewlap.position.set(0, -0.34, 0.84);
+  group.add(dewlap);
+
+  // 3. Articulated Neck + Head + Glossy Eyes + Curved Horns + Brass Nose Ring
   const headNeckPivot = new THREE.Group();
   headNeckPivot.position.set(0, 0.22, 0.78);
 
@@ -93,17 +116,25 @@ export function createBullRig(mats: ProceduralMaterialLibrary): BullRig {
   headGroup.position.set(0, 0.14, 0.54);
   headGroup.rotation.x = 0.35;
 
-  const skullGeo = track(new THREE.BoxGeometry(0.42, 0.44, 0.48));
+  const skullGeo = track(new THREE.SphereGeometry(0.28, 16, 14));
   const skull = new THREE.Mesh(skullGeo, mats.bullHideMaterial);
+  skull.scale.set(0.86, 0.9, 1.12);
   skull.castShadow = true;
   headGroup.add(skull);
 
-  const snoutGeo = track(new THREE.CylinderGeometry(0.16, 0.21, 0.28, 12));
+  const snoutGeo = track(new THREE.CylinderGeometry(0.15, 0.21, 0.28, 12));
   snoutGeo.rotateX(Math.PI / 2);
   const snout = new THREE.Mesh(snoutGeo, mats.hoofMaterial);
-  snout.position.set(0, -0.06, 0.3);
+  snout.position.set(0, -0.06, 0.29);
   snout.castShadow = true;
   headGroup.add(snout);
+
+  const eyeGeo = track(new THREE.SphereGeometry(0.032, 8, 8));
+  for (const ex of [-0.19, 0.19]) {
+    const eye = new THREE.Mesh(eyeGeo, mats.helmetMaterial);
+    eye.position.set(ex, 0.07, 0.14);
+    headGroup.add(eye);
+  }
 
   const hornCurveR = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0.18, 0.16, 0.05),
@@ -191,10 +222,10 @@ export function createBullRig(mats: ProceduralMaterialLibrary): BullRig {
     return { hipPivot, kneePivot };
   };
 
-  const frontLeftLeg = buildBullLeg(-0.36, 0.66);
-  const frontRightLeg = buildBullLeg(0.36, 0.66);
-  const hindLeftLeg = buildBullLeg(-0.34, -0.74);
-  const hindRightLeg = buildBullLeg(0.34, -0.74);
+  const frontLeftLeg = buildBullLeg(0.36, 0.66);
+  const frontRightLeg = buildBullLeg(-0.36, 0.66);
+  const hindLeftLeg = buildBullLeg(0.34, -0.74);
+  const hindRightLeg = buildBullLeg(-0.34, -0.74);
 
   // 6. Articulated Tail Pivot
   const tailPivot = new THREE.Group();
@@ -277,7 +308,14 @@ export function createRiderRig(
   vest.castShadow = true;
   torsoPivot.add(vest);
 
-  // Brass chest emblem & vest trim
+  // Protective vest shoulder pads + gold brass emblem trim
+  const padShoulderGeo = track(new THREE.BoxGeometry(0.14, 0.09, 0.24));
+  for (const sx of [-0.18, 0.18]) {
+    const shPad = new THREE.Mesh(padShoulderGeo, mats.vestMaterial);
+    shPad.position.set(sx, torsoLen * 0.62, 0.01);
+    shPad.rotation.z = sx > 0 ? -0.18 : 0.18;
+    torsoPivot.add(shPad);
+  }
   const trimGeo = track(new THREE.BoxGeometry(0.43, 0.04, 0.31));
   const vestTrim = new THREE.Mesh(trimGeo, mats.brassMaterial);
   vestTrim.position.set(0, torsoLen * 0.58, 0.02);
@@ -384,6 +422,13 @@ export function createRiderRig(
     shin.rotation.set(0.16, 0, 0);
     shin.castShadow = true;
     kneePivot.add(shin);
+
+    // Fringed outer leather chaps flap
+    const fringeGeo = track(new THREE.BoxGeometry(0.025, 0.34, 0.09));
+    const fringe = new THREE.Mesh(fringeGeo, mats.leatherMaterial);
+    fringe.position.set(side * 0.07, -0.19, -0.05);
+    fringe.rotation.set(0.16, 0, side * -0.08);
+    kneePivot.add(fringe);
 
     const boot = new THREE.Mesh(bootGeo, mats.leatherMaterial);
     boot.position.set(0, -0.37, 0.03);
@@ -506,23 +551,81 @@ export function createArenaRig(mats: ProceduralMaterialLibrary): ArenaRig {
   crowdMesh.computeBoundingSphere();
   group.add(crowdMesh);
 
+  // Full 3D Bucking Chute Box at the north-west edge of the arena (z = -6.0 to -8.6)
   const chuteGroup = new THREE.Group();
-  chuteGroup.position.set(0, 0, -5.8);
-  const chutePostGeo = track(new THREE.BoxGeometry(0.16, 2.0, 0.16));
-  const chuteBarGeo = track(new THREE.BoxGeometry(2.4, 0.1, 0.08));
+  chuteGroup.position.set(0, 0, -6.0);
 
-  for (const sx of [-1.2, 1.2]) {
-    const p = new THREE.Mesh(chutePostGeo, mats.chuteRedMaterial);
-    p.position.set(sx, 1.0, 0);
-    p.castShadow = true;
-    chuteGroup.add(p);
+  const chutePostGeo = track(new THREE.BoxGeometry(0.14, 2.05, 0.14));
+  const chuteSideRailGeo = track(new THREE.BoxGeometry(0.08, 0.11, 2.65));
+  const chuteBackBarGeo = track(new THREE.BoxGeometry(2.1, 0.11, 0.08));
+  const chutePlankGeo = track(new THREE.BoxGeometry(0.32, 0.08, 2.5));
+
+  // Corner & mid structural posts
+  for (const sx of [-1.05, 1.05]) {
+    for (const sz of [0, -1.3, -2.55]) {
+      const p = new THREE.Mesh(chutePostGeo, mats.chuteRedMaterial);
+      p.position.set(sx, 1.02, sz);
+      p.castShadow = true;
+      chuteGroup.add(p);
+    }
+
+    // Horizontal side steel rails
+    for (const ry of [0.42, 0.85, 1.28, 1.72]) {
+      const rail = new THREE.Mesh(chuteSideRailGeo, mats.chuteRedMaterial);
+      rail.position.set(sx, ry, -1.28);
+      rail.castShadow = true;
+      chuteGroup.add(rail);
+    }
+
+    // Outer chute-boss foot planks along side rails
+    const plank = new THREE.Mesh(chutePlankGeo, mats.woodPostMaterial);
+    plank.position.set(sx + (sx > 0 ? 0.24 : -0.24), 1.38, -1.28);
+    plank.castShadow = true;
+    chuteGroup.add(plank);
   }
-  for (const by of [0.6, 1.15, 1.7]) {
-    const b = new THREE.Mesh(chuteBarGeo, mats.chuteRedMaterial);
-    b.position.set(0, by, 0);
-    b.castShadow = true;
-    chuteGroup.add(b);
+
+  // Rear chute enclosure gate
+  for (const ry of [0.45, 0.95, 1.45, 1.85]) {
+    const backBar = new THREE.Mesh(chuteBackBarGeo, mats.chuteRedMaterial);
+    backBar.position.set(0, ry, -2.55);
+    backBar.castShadow = true;
+    chuteGroup.add(backBar);
   }
+
+  // Overhead chute arch beam connecting left & right front posts
+  const archBar = new THREE.Mesh(
+    track(new THREE.BoxGeometry(2.24, 0.12, 0.14)),
+    mats.chuteRedMaterial,
+  );
+  archBar.position.set(0, 2.04, 0);
+  archBar.castShadow = true;
+  chuteGroup.add(archBar);
+
+  // Hinged swinging front Chute Gate (hinged at +1.05 left post so it swings outward into arena)
+  const chuteGatePivot = new THREE.Group();
+  chuteGatePivot.position.set(1.05, 0, 0);
+
+  const gateFrameVertGeo = track(new THREE.BoxGeometry(0.1, 1.65, 0.1));
+  const gateBarGeo = track(new THREE.BoxGeometry(2.05, 0.09, 0.08));
+  const latchGeo = track(new THREE.BoxGeometry(0.16, 0.18, 0.14));
+
+  const gateOuterPost = new THREE.Mesh(gateFrameVertGeo, mats.chuteRedMaterial);
+  gateOuterPost.position.set(-2.02, 0.86, 0);
+  gateOuterPost.castShadow = true;
+  chuteGatePivot.add(gateOuterPost);
+
+  for (const ry of [0.38, 0.78, 1.18, 1.58]) {
+    const gBar = new THREE.Mesh(gateBarGeo, mats.chuteRedMaterial);
+    gBar.position.set(-1.02, ry, 0);
+    gBar.castShadow = true;
+    chuteGatePivot.add(gBar);
+  }
+
+  const latch = new THREE.Mesh(latchGeo, mats.brassMaterial);
+  latch.position.set(-2.02, 1.32, 0.06);
+  chuteGatePivot.add(latch);
+
+  chuteGroup.add(chuteGatePivot);
   group.add(chuteGroup);
 
   const towerGeo = track(new THREE.CylinderGeometry(0.12, 0.18, 8.2, 8));
@@ -546,10 +649,16 @@ export function createArenaRig(mats: ProceduralMaterialLibrary): ArenaRig {
     const lens = new THREE.Mesh(lampLensGeo, lampLensMat);
     lens.position.set(0, 0, 0.15);
     head.add(lens);
+
+    const halo = new THREE.Sprite(mats.floodHaloMaterial);
+    halo.position.set(tx, 8.2, tz);
+    halo.scale.set(5.4, 5.4, 1);
+    group.add(halo);
   }
 
   return {
     group,
+    chuteGatePivot,
     dispose() {
       geometries.forEach((g) => g.dispose());
       lampLensMat.dispose();
